@@ -164,15 +164,15 @@
         }
         footer {
             display: flex;
+            flex-wrap: wrap;
             gap: 5px;
-            overflow-x: auto;
             padding-bottom: 2px;
             flex-shrink: 0;
         }
         footer button {
-            flex: 1;
-            min-width: 64px;
-            padding: 10px 6px;
+            flex: 1 1 56px;
+            min-width: 56px;
+            padding: 9px 5px;
             font-size: 11px;
             font-weight: bold;
             border: 1px solid #888;
@@ -305,6 +305,10 @@ let pauseStartTime = 0;
 let pausedAccumulatedMs = 0;
 let startLineCrossTime = null;
 
+// リアルセクター／区間ラップ（青 #stline-lap）の起点管理
+let realSectorStartTime = null;
+let realSectorStarted = false;
+
 // 距離ラップ（D1, D2...）独立管理用
 let distLapCounter = 0;
 let lastDistanceLapTime = 0;
@@ -355,6 +359,10 @@ let currentMarker = null;
 let trackPolyline = null;
 let trackLatLngs = [];
 let mapCenteredOnce = false;
+
+function hasConfiguredSectorLines() {
+    return Boolean(lines.turnLine) || hasAnySectorLine;
+}
 
 function getEffectiveTime(rawNow = Date.now()) {
     const activePauseMs = (swState === 3 && pauseStartTime > 0)
@@ -505,7 +513,7 @@ function getIntersection(p1, p2, line) {
     return null;
 }
 
-function recordDistanceSegmentLap(hitTime, targetDistM, segDistanceM, isManual) {
+function recordDistanceSegmentLap(hitTime, targetDistM, segDistanceM, isManual, nextBaseDistM = null) {
     const baseTime = lastDistanceLapTime || startLineCrossTime || startTime;
     const lapMs = Math.max(0, hitTime - baseTime);
     const splitBase = startLineCrossTime || startTime;
@@ -540,7 +548,19 @@ function recordDistanceSegmentLap(hitTime, targetDistM, segDistanceM, isManual) 
     }
 
     lastDistanceLapTime = hitTime;
-    distanceBaseM = totalDistanceM;
+    const resolvedBaseM = (typeof nextBaseDistM === 'number' && !isNaN(nextBaseDistM))
+        ? nextBaseDistM
+        : totalDistanceM;
+    distanceBaseM = resolvedBaseM;
+
+    // セクター未設定で距離ラップ優先モードのときは、リアルセクター起点とSEC DIST基準も同期リセット（超過分を繰越）
+    if (!hasConfiguredSectorLines()) {
+        realSectorStartTime = hitTime;
+        realSectorStarted = true;
+        lastSectorCrossTime = hitTime;
+        lastSectorCrossDistM = resolvedBaseM;
+    }
+
     currentLapPoints = [];
     maxSpeedInLap = 0;
 }
@@ -572,6 +592,9 @@ function recordCustomSectorLap(hitTime, targetDistM, segDistanceM, tagName) {
     updateLapList();
     localStorage.setItem('marathon_last_laps', JSON.stringify([...lapRecords].reverse()));
 
+    // セクター通過でリアルセクターラップ（青）とSEC DISTをリセット
+    realSectorStartTime = hitTime;
+    realSectorStarted = true;
     lastSectorCrossTime = hitTime;
     lastSectorCrossDistM = totalDistanceM;
 }
@@ -609,6 +632,8 @@ function recordCircuitLap(hitTime, targetDistM, segDistanceM) {
     freezeUntil = Date.now() + 5000;
 
     currentLapStartTime = hitTime;
+    realSectorStartTime = hitTime;
+    realSectorStarted = true;
     lastSectorCrossTime = hitTime;
     lastSectorCrossDistM = totalDistanceM;
     distanceBaseM = totalDistanceM;
@@ -650,10 +675,10 @@ function formatPace(secPerKm) {
     return `${min}'${sec.toString().padStart(2, '0')}"`;
 }
 
+// SEC DIST：セクター設定があればセクター通過基準、なければ距離ラップ基準（超過分を自動加算）
 function getCurrentSectorDistM() {
-    const baseM = (courseMode === 'circuit')
-        ? Math.max(lastSectorCrossDistM, 0)
-        : lastSectorCrossDistM;
+    if (swState === 0) return 0;
+    const baseM = hasConfiguredSectorLines() ? lastSectorCrossDistM : distanceBaseM;
     return Math.max(0, Math.round(totalDistanceM - baseM));
 }
 
@@ -712,12 +737,14 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
                         distM: Math.round(totalDistanceM)
                     });
 
-                    if (lapIntervalM > 0) {
+                    // セクター未設定時のみ距離ラップでリセット（セクター優先）
+                    if (!hasConfiguredSectorLines() && lapIntervalM > 0) {
                         while (totalDistanceM >= nextLapDistanceM) {
                             const ratio = Math.max(0, Math.min(1, (nextLapDistanceM - prevTotalM) / stepM));
                             const interpTime = prevTime + (cur.time - prevTime) * ratio;
                             const segDist = Math.max(1, Math.round(totalDistanceM - distanceBaseM));
-                            recordDistanceSegmentLap(interpTime, nextLapDistanceM, segDist, false);
+                            const boundaryM = nextLapDistanceM;
+                            recordDistanceSegmentLap(interpTime, boundaryM, segDist, false, boundaryM);
                             nextLapDistanceM += lapIntervalM;
                         }
                     }
@@ -748,6 +775,8 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
                             validStartDirection = hitLap.dir;
                             startTriggered = true;
                             startLineCrossTime = hitLap.time;
+                            realSectorStartTime = hitLap.time;
+                            realSectorStarted = true;
                             currentLapStartTime = hitLap.time;
                             lastLapCrossTime = hitLap.time;
                             lastDistanceLapTime = hitLap.time;
@@ -782,6 +811,8 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
                     if (hitStart.dir === validStartDirection) {
                         startTriggered = true;
                         startLineCrossTime = hitStart.time;
+                        realSectorStartTime = hitStart.time;
+                        realSectorStarted = true;
                         currentLapStartTime = hitStart.time;
                         lastDistanceLapTime = hitStart.time;
                         lastSectorCrossTime = hitStart.time;
@@ -831,12 +862,14 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
                         distM: Math.round(totalDistanceM)
                     });
 
-                    if (lapIntervalM > 0) {
+                    // セクター未設定時のみ距離ラップでリセット（セクター優先）
+                    if (!hasConfiguredSectorLines() && lapIntervalM > 0) {
                         while (totalDistanceM >= nextLapDistanceM) {
                             const ratio = Math.max(0, Math.min(1, (nextLapDistanceM - prevTotalM) / stepM));
                             const interpTime = prevTime + (cur.time - prevTime) * ratio;
                             const segDist = Math.max(1, Math.round(totalDistanceM - distanceBaseM));
-                            recordDistanceSegmentLap(interpTime, nextLapDistanceM, segDist, false);
+                            const boundaryM = nextLapDistanceM;
+                            recordDistanceSegmentLap(interpTime, boundaryM, segDist, false, boundaryM);
                             nextLapDistanceM += lapIntervalM;
                         }
                     }
@@ -948,9 +981,27 @@ function mainLoop() {
         const pauseTag = (swState === 3) ? " [PAUSE]" : "";
         document.getElementById('display').textContent = "TOTAL " + timeFormat(effNow - startTime) + pauseTag;
 
+        // 青（#stline-lap）：セクター設定時はセクター通過でリセット、未設定時は距離ラップ刻みまたはスタートから計測
         const stLapEl = document.getElementById('stline-lap');
         const hasStartLine = (courseMode === 'circuit') ? Boolean(lines.lapLine) : Boolean(lines.startLine);
-        if (hasStartLine) {
+        if (hasConfiguredSectorLines()) {
+            if (realSectorStarted && realSectorStartTime !== null) {
+                stLapEl.textContent = timeFormat(effNow - realSectorStartTime);
+            } else if (!hasStartLine || startTriggered) {
+                stLapEl.textContent = timeFormat(effNow - startTime);
+            } else {
+                stLapEl.textContent = "00:00.000";
+            }
+        } else if (lapIntervalM > 0) {
+            if (!hasStartLine || startTriggered) {
+                const distBaseTime = realSectorStarted && realSectorStartTime !== null
+                    ? realSectorStartTime
+                    : (lastDistanceLapTime || startLineCrossTime || startTime);
+                stLapEl.textContent = timeFormat(effNow - distBaseTime);
+            } else {
+                stLapEl.textContent = "00:00.000";
+            }
+        } else if (hasStartLine) {
             if (startTriggered && startLineCrossTime !== null) {
                 stLapEl.textContent = timeFormat(effNow - startLineCrossTime);
             } else {
@@ -992,11 +1043,15 @@ document.getElementById('startBtn').onclick = function() {
         document.getElementById('debug-intv').textContent = lapIntervalM;
         document.getElementById('debug-laps').textContent = targetCircuitLaps > 0 ? targetCircuitLaps : '∞';
 
+        const noStartGate = (courseMode === 'circuit') ? !lines.lapLine : !lines.startLine;
+
         swState = 1;
         startTime = Date.now();
         pauseStartTime = 0;
         pausedAccumulatedMs = 0;
         startLineCrossTime = null;
+        realSectorStartTime = noStartGate ? startTime : null;
+        realSectorStarted = noStartGate;
         lastLapCrossTime = 0;
         currentLapStartTime = startTime;
         lastDistanceLapTime = startTime;
@@ -1015,7 +1070,7 @@ document.getElementById('startBtn').onclick = function() {
         currentLapPoints = [];
         lastAltitudeM = null;
         validStartDirection = null;
-        startTriggered = (courseMode === 'circuit') ? !lines.lapLine : !lines.startLine;
+        startTriggered = noStartGate;
         lastPos = null;
 
         trackLatLngs = [];
@@ -1066,7 +1121,7 @@ document.getElementById('lapBtn').onclick = () => {
     if (swState === 1) {
         const effNow = getEffectiveTime(Date.now());
         const segDist = Math.max(0, Math.round(totalDistanceM - distanceBaseM));
-        recordDistanceSegmentLap(effNow, Math.round(totalDistanceM), segDist, true);
+        recordDistanceSegmentLap(effNow, Math.round(totalDistanceM), segDist, true, totalDistanceM);
     }
 };
 
