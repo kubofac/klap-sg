@@ -305,7 +305,7 @@ let pauseStartTime = 0;
 let pausedAccumulatedMs = 0;
 let startLineCrossTime = null;
 
-// リアルセクター／区間ラップ（青 #stline-lap）の起点管理
+// 青字（#stline-lap）：セクターまたは距離ラップ通過のたびにリセットされる区間ラップ起点
 let realSectorStartTime = null;
 let realSectorStarted = false;
 
@@ -553,7 +553,7 @@ function recordDistanceSegmentLap(hitTime, targetDistM, segDistanceM, isManual, 
         : totalDistanceM;
     distanceBaseM = resolvedBaseM;
 
-    // セクター未設定で距離ラップ優先モードのときは、リアルセクター起点とSEC DIST基準も同期リセット（超過分を繰越）
+    // セクター未設定で距離ラップ優先のときは、青字区間ラップと SEC DIST をリセット（超過分を繰越）
     if (!hasConfiguredSectorLines()) {
         realSectorStartTime = hitTime;
         realSectorStarted = true;
@@ -592,7 +592,7 @@ function recordCustomSectorLap(hitTime, targetDistM, segDistanceM, tagName) {
     updateLapList();
     localStorage.setItem('marathon_last_laps', JSON.stringify([...lapRecords].reverse()));
 
-    // セクター通過でリアルセクターラップ（青）とSEC DISTをリセット
+    // セクター通過で青字の区間ラップと SEC DIST をリセット
     realSectorStartTime = hitTime;
     realSectorStarted = true;
     lastSectorCrossTime = hitTime;
@@ -981,7 +981,7 @@ function mainLoop() {
         const pauseTag = (swState === 3) ? " [PAUSE]" : "";
         document.getElementById('display').textContent = "TOTAL " + timeFormat(effNow - startTime) + pauseTag;
 
-        // 青（#stline-lap）：セクター設定時はセクター通過でリセット、未設定時は距離ラップ刻みまたはスタートから計測
+        // 青（#stline-lap）：セクター優先でリセット、セクター未設定時は距離ラップ刻み、どちらも無ければスタート基準
         const stLapEl = document.getElementById('stline-lap');
         const hasStartLine = (courseMode === 'circuit') ? Boolean(lines.lapLine) : Boolean(lines.startLine);
         if (hasConfiguredSectorLines()) {
@@ -1327,3 +1327,10 @@ if ('serviceWorker' in navigator) {
 </script>
 </body>
 </html>
+```
+
+<ElicitationsGroup message="実際のテストや次の調整で気になる点があれば選択してください：">
+  <Elicitation label="セクター通過時の挙動を実走確認" query="修正後のklap-marw.htmlでセクター通過時に青字とSEC DISTが正しくリセットされるか確認したいです。"/>
+  <Elicitation label="500m設定の超過繰越を確認" query="500m距離設定で510m到達したときに10m繰越される挙動について詳しく確認したいです。"/>
+  <Elicitation label="Service Workerのキャッシュ更新を確認" query="修正を反映したのに古い画面が出る場合、Service Workerやブラウザキャッシュをどう更新すればよいですか？"/>
+</ElicitationsGroup>
