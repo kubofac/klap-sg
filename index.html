@@ -32,10 +32,40 @@
         #center-crosshair::before { top: 11px; left: 0; width: 24px; height: 2px; }
         #center-crosshair::after { left: 11px; top: 0; width: 2px; height: 24px; }
 
-        .top-bar { position: fixed; top: 10px; left: 10px; right: 10px; z-index: 1000; display: flex; flex-direction: column; gap: 6px; padding-top: env(safe-area-inset-top); pointer-events: none; }
-        .top-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; pointer-events: auto; touch-action: none; }
+        .top-bar {
+            position: fixed;
+            top: 8px;
+            left: 8px;
+            right: 8px;
+            z-index: 1000;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            padding-top: env(safe-area-inset-top);
+            pointer-events: none;
+        }
+        .top-row {
+            display: flex;
+            gap: 5px;
+            align-items: center;
+            flex-wrap: wrap;
+            pointer-events: auto;
+            touch-action: none;
+        }
 
-        .ui-btn { background: rgba(255,255,255,0.95); color: #000; border: 1px solid #999; border-radius: 6px; padding: 8px 10px; font-size: 11px; font-weight: bold; cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,0.2); touch-action: manipulation; user-select: none; }
+        .ui-btn {
+            background: rgba(255,255,255,0.95);
+            color: #000;
+            border: 1px solid #999;
+            border-radius: 6px;
+            padding: 6px 8px;
+            font-size: 11px;
+            font-weight: bold;
+            cursor: pointer;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+            touch-action: manipulation;
+            user-select: none;
+        }
         .ui-btn.active { background: var(--hrc-red); color: #fff; border-color: var(--hrc-red); }
         .ui-btn.turn-active { background: var(--hrc-orange); color: #fff; border-color: var(--hrc-orange); }
         .ui-btn.point-active { background: #0077cc; color: #fff; border-color: #0077cc; }
@@ -43,17 +73,32 @@
         .ui-btn.blue { background: #0077cc; color: #fff; border-color: #0077cc; }
         .ui-btn.danger { background: #d9534f; color: #fff; border-color: #d9534f; }
 
-        .panel-box { background: rgba(255,255,255,0.95); border: 1px solid #bbb; border-radius: 8px; padding: 8px 10px; font-size: 11px; color: #000; box-shadow: 0 2px 8px rgba(0,0,0,0.2); touch-action: manipulation; max-width: 100%; box-sizing: border-box; }
+        .panel-box {
+            display: none;
+            background: rgba(255,255,255,0.96);
+            border: 1px solid #bbb;
+            border-radius: 8px;
+            padding: 8px 10px;
+            font-size: 11px;
+            color: #000;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.22);
+            touch-action: manipulation;
+            max-width: 100%;
+            max-height: 44vh;
+            overflow-y: auto;
+            box-sizing: border-box;
+        }
+        .panel-box.open { display: block; }
         .panel-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
         .panel-row:last-child { margin-bottom: 0; }
         select, input[type="number"], input[type="text"], input[type="password"] { border: 1px solid #aaa; border-radius: 4px; padding: 5px 6px; font-size: 12px; background: #fff; color: #000; touch-action: manipulation; }
         input[type="number"] { width: 82px; }
-        input[type="text"] { width: 170px; }
+        input[type="text"] { width: 150px; }
 
-        .status-badge { font-size: 11px; font-weight: bold; padding: 4px 8px; border-radius: 4px; background: #eee; color: #222; }
+        .status-badge { font-size: 10px; font-weight: bold; padding: 3px 7px; border-radius: 4px; background: #eee; color: #222; }
         .status-badge.ok { background: #e6f7ec; color: #137333; border: 1px solid #34a853; }
         .coord-text { font-family: monospace; font-size: 10px; color: #333; background: #f7f7f7; padding: 3px 6px; border-radius: 4px; border: 1px solid #ddd; }
-        .my-course-box { background: #eef7ff; border: 1px solid #bce0ff; border-radius: 6px; padding: 6px 8px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+        .my-course-box { background: #eef7ff; border: 1px solid #bce0ff; border-radius: 6px; padding: 6px 8px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; width: 100%; box-sizing: border-box; }
 
         #authLockOverlay {
             display: none;
@@ -101,22 +146,26 @@
 
 <div class="top-bar" id="topBar">
     <div class="top-row">
-        <button id="gpsBtn" type="button" class="ui-btn">現在地へ移動</button>
+        <button id="togglePanelBtn" type="button" class="ui-btn blue">設定パネル ▼</button>
+        <button id="gpsBtn" type="button" class="ui-btn">現在地</button>
         <button id="modeStartBtn" type="button" class="ui-btn">START</button>
         <button id="modeGoalBtn" type="button" class="ui-btn">GOAL</button>
-        <button id="modeTurnBtn" type="button" class="ui-btn">折り返し(TURN)</button>
+        <button id="modeTurnBtn" type="button" class="ui-btn">TURN</button>
         <button id="modeLapBtn" type="button" class="ui-btn">LAP</button>
-        <button id="modeSecBtn" type="button" class="ui-btn">セクター(S1-S10)</button>
-        <button id="setP1Btn" type="button" class="ui-btn point-active">P1指定</button>
-        <button id="setP2Btn" type="button" class="ui-btn">P2指定</button>
-        <button id="putP1CenterBtn" type="button" class="ui-btn">中心をP1に置く</button>
-        <button id="putP2CenterBtn" type="button" class="ui-btn">中心をP2に置く</button>
-        <button id="clearLineBtn" type="button" class="ui-btn">選択ライン消去</button>
-        <button id="clearAllBtn" type="button" class="ui-btn">全ライン消去</button>
+        <button id="modeSecBtn" type="button" class="ui-btn">SEC</button>
     </div>
 
     <div class="top-row">
-        <div class="panel-box">
+        <button id="setP1Btn" type="button" class="ui-btn point-active">P1指定</button>
+        <button id="setP2Btn" type="button" class="ui-btn">P2指定</button>
+        <button id="putP1CenterBtn" type="button" class="ui-btn">中心→P1</button>
+        <button id="putP2CenterBtn" type="button" class="ui-btn">中心→P2</button>
+        <button id="clearLineBtn" type="button" class="ui-btn">選択消去</button>
+        <button id="saveBtn" type="button" class="ui-btn primary">保存</button>
+    </div>
+
+    <div class="top-row">
+        <div id="detailPanel" class="panel-box">
             <div class="panel-row">
                 <label>モード:
                     <select id="courseModeSelect">
@@ -133,6 +182,7 @@
                 <label id="secSelectWrap">セクター番号:
                     <select id="sectorNumSelect"></select>
                 </label>
+                <button id="clearAllBtn" type="button" class="ui-btn danger">全ライン消去</button>
             </div>
 
             <div class="panel-row">
@@ -154,7 +204,6 @@
                 <span id="p2CoordText" class="coord-text">P2: -</span>
                 <span id="drawGuide" class="status-badge">P1・P2を指定してください</span>
                 <span id="turnAutoHint" class="status-badge">折り返し未設定</span>
-                <button id="saveBtn" type="button" class="ui-btn primary">保存してタイマーへ</button>
                 <button id="goTimerBtn" type="button" class="ui-btn blue">タイマー画面へ</button>
             </div>
         </div>
@@ -220,14 +269,24 @@ const SECTOR_KEYS = Array.from({ length: 10 }, (_, i) => `sec${i + 1}Line`);
 const CUSTOM_COURSE_STORAGE_KEY = 'customMarathonList';
 
 let map = null;
-let drawMode = 'startLine'; // 'startLine' | 'goalLine' | 'turnLine' | 'lapLine' | 'sector'
-let activePoint = 'p1'; // 'p1' | 'p2'
+let drawMode = 'startLine';
+let activePoint = 'p1';
 let lines = { startLine: null, goalLine: null, turnLine: null, lapLine: null, sectors: {} };
 let renderedLayers = [];
 let activeLinePolyline = null;
 let p1EditMarker = null;
 let p2EditMarker = null;
 let isDraggingEndpoint = false;
+
+function toggleDetailPanel(forceOpen = null) {
+    const panel = document.getElementById('detailPanel');
+    const btn = document.getElementById('togglePanelBtn');
+    if (!panel || !btn) return;
+    const nextOpen = (typeof forceOpen === 'boolean') ? forceOpen : !panel.classList.contains('open');
+    panel.classList.toggle('open', nextOpen);
+    btn.textContent = nextOpen ? '設定パネル ▲' : '設定パネル ▼';
+    btn.classList.toggle('active', nextOpen);
+}
 
 function getActiveLineKey() {
     if (drawMode === 'sector') {
@@ -283,7 +342,6 @@ function saveLineToStorage(key, line) {
     localStorage.setItem(key + 'P2Lon', line.p2.lon);
 }
 
-// 折り返しライン有効時：GOAL未設定ならSTARTを自動反映し、S1〜S4をS5〜S8へ逆順コピー
 function applyTurnReturnRules(showNotice = false) {
     const hintEl = document.getElementById('turnAutoHint');
     if (!lines.turnLine || !lines.turnLine.p1 || !lines.turnLine.p2) {
@@ -556,7 +614,6 @@ function initSelectorOptions() {
     }
 }
 
-// マイコース（customMarathonList）管理
 function getCustomCourseList() {
     try {
         const parsed = JSON.parse(localStorage.getItem(CUSTOM_COURSE_STORAGE_KEY));
@@ -753,6 +810,11 @@ function initializeAppOnce() {
     initSelectorOptions();
     guardTopBarEvents();
 
+    document.getElementById('togglePanelBtn').onclick = (e) => {
+        e.stopPropagation();
+        toggleDetailPanel();
+    };
+
     document.getElementById('setP1Btn').onclick = (e) => {
         e.stopPropagation();
         activePoint = 'p1';
@@ -862,6 +924,7 @@ function initializeAppOnce() {
 
     loadSavedState();
     setDrawMode('startLine', true);
+    toggleDetailPanel(false);
 }
 
 window.onload = () => {
