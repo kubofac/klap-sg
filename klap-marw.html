@@ -1154,40 +1154,46 @@ document.getElementById('historyBtn').onclick = () => {
     document.getElementById('history-page').style.display = 'block';
 };
 
-document.getElementById('gpxBtn').onclick = async function() {
+document.getElementById('gpxBtn').onclick = function() {
     const gpxPoints = [];
-    [...lapRecords].reverse().forEach(lap => {
-        if (Array.isArray(lap.points) && lap.points.length > 0) {
-            gpxPoints.push(...lap.points);
-        }
-    });
+    if (Array.isArray(lapRecords) && lapRecords.length > 0) {
+        [...lapRecords].reverse().forEach(lap => {
+            if (Array.isArray(lap.points) && lap.points.length > 0) {
+                gpxPoints.push(...lap.points);
+            }
+        });
+    }
     if (Array.isArray(currentLapPoints) && currentLapPoints.length > 0) {
         gpxPoints.push(...currentLapPoints);
     }
 
-    if (gpxPoints.length === 0 && lapRecords.length === 0) {
-        alert("保存するデータがありません");
+    if (gpxPoints.length === 0 && (!Array.isArray(lapRecords) || lapRecords.length === 0)) {
+        alert("GPXデータがありません");
         return;
     }
+
+    const safeInterval = (typeof lapIntervalM !== 'undefined') ? lapIntervalM : 0;
+    const safeLaps = (typeof targetCircuitLaps !== 'undefined') ? targetCircuitLaps : 0;
 
     let gpx = `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="KLAP_MARATHON_GPS" xmlns="http://www.topografix.com/GPX/1/1">
 <metadata>
-    <desc>LAP_INTERVAL_M:${lapIntervalM};CIRCUIT_LAPS:${targetCircuitLaps}</desc>
+    <desc>LAP_INTERVAL_M:${safeInterval};CIRCUIT_LAPS:${safeLaps}</desc>
 </metadata>
-<trk><name>KLAP_MARATHON_${new Date().getTime()}</name>
+<trk><name>KLAP_MARATHON_${Date.now()}</name>
 <trkseg>`;
 
     gpxPoints.forEach(p => {
+        if (!p || typeof p.lat !== 'number' || typeof p.lon !== 'number') return;
         const eleTag = (typeof p.ele === 'number' && !isNaN(p.ele))
             ? `\n<ele>${p.ele.toFixed(1)}</ele>`
             : '';
+        const timeTag = p.time ? `\n<time>${p.time}</time>` : '';
         const spdMps = (typeof p.speed === 'number' && !isNaN(p.speed))
             ? (p.speed / 3.6).toFixed(2)
             : '0.00';
 
-        gpx += `\n<trkpt lat="${p.lat}" lon="${p.lon}">${eleTag}
-<time>${p.time}</time>
+        gpx += `\n<trkpt lat="${p.lat}" lon="${p.lon}">${eleTag}${timeTag}
 <extensions><speed>${spdMps}</speed></extensions>
 </trkpt>`;
     });
@@ -1199,29 +1205,20 @@ document.getElementById('gpxBtn').onclick = async function() {
         gpx += `\n<trk><name>${trkName}</name><trkseg>\n<trkpt lat="${lineObj.p1.lat}" lon="${lineObj.p1.lon}"></trkpt>\n<trkpt lat="${lineObj.p2.lat}" lon="${lineObj.p2.lon}"></trkpt>\n</trkseg></trk>`;
     };
 
-    appendLineTrk(startLine, 'START_LINE');
-    appendLineTrk(goalLine, 'GOAL_LINE');
-    appendLineTrk(turnLine, 'TURN_LINE');
-    appendLineTrk(lapLine, 'LAP_LINE');
-    SECTOR_KEYS.forEach((key, idx) => {
-        appendLineTrk(sectorLines[key], `SEC${idx + 1}_LINE`);
-    });
+    if (typeof startLine !== 'undefined') appendLineTrk(startLine, 'START_LINE');
+    if (typeof goalLine !== 'undefined') appendLineTrk(goalLine, 'GOAL_LINE');
+    if (typeof turnLine !== 'undefined') appendLineTrk(turnLine, 'TURN_LINE');
+    if (typeof lapLine !== 'undefined') appendLineTrk(lapLine, 'LAP_LINE');
+    if (typeof SECTOR_KEYS !== 'undefined' && typeof sectorLines !== 'undefined') {
+        SECTOR_KEYS.forEach((key, idx) => {
+            appendLineTrk(sectorLines[key], `SEC${idx + 1}_LINE`);
+        });
+    }
 
     gpx += `\n</gpx>`;
 
     const blob = new Blob([gpx], { type: 'application/gpx+xml' });
-    const fileName = `klap_marathon_${new Date().getTime()}.gpx`;
-    const file = new File([blob], fileName, { type: 'application/gpx+xml' });
-
-    if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        try {
-            await navigator.share({ files: [file], title: fileName });
-            return;
-        } catch (err) {
-            if (err && err.name === 'AbortError') return;
-        }
-    }
-
+    const fileName = `klap_marathon_${Date.now()}.gpx`;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -1229,7 +1226,7 @@ document.getElementById('gpxBtn').onclick = async function() {
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
 };
 
 function downloadFallback(blob, filename) {
