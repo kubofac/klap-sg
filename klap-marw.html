@@ -106,14 +106,47 @@
             overflow-y: auto;
             font-variant-numeric: tabular-nums;
         }
+        #lap {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+            align-items: start;
+        }
+        .lap-col {
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+        }
+        .lap-col-title {
+            font-size: 10px;
+            font-weight: 900;
+            text-align: center;
+            padding: 3px 4px;
+            border-radius: 4px;
+            margin-bottom: 4px;
+            position: sticky;
+            top: 0;
+            z-index: 1;
+        }
+        .lap-col-title.dist-title {
+            background: #fde8ec;
+            color: var(--hrc-red);
+            border: 1px solid #f5c2cb;
+        }
+        .lap-col-title.sec-title {
+            background: #e0f4f7;
+            color: #005f6b;
+            border: 1px solid #b6e3ea;
+        }
         .lap-row {
             display: flex;
             justify-content: space-between;
             align-items: center;
             padding: 5px 6px;
             border-bottom: 1px solid #e5e5e5;
-            font-size: 13px;
+            font-size: 12px;
             font-weight: bold;
+            gap: 4px;
         }
         .lap-row.best-lap {
             background: #ffe8ec;
@@ -271,7 +304,7 @@
         <button id="pauseBtn" type="button">PAUSE</button>
         <button id="lapBtn" type="button">LAP</button>
         <button id="historyBtn" type="button">HISTORY</button>
-        <button id="analyzerBtn" type="button" onclick="location.href='analyzer.html'">ANALYZER</button>
+        <button id="analyzerBtn" type="button" onclick="location.href='analyzer_3.html'">ANALYZER</button>
         <button id="gpxBtn" type="button" style="display:none; background:var(--hrc-orange); color:#fff; border-color:var(--hrc-orange);">GPX</button>
         <button id="settingsBtn" type="button" onclick="location.href='index.html'">SET</button>
         <button id="reloadBtn" type="button" onclick="location.reload()">RELOAD</button>
@@ -305,7 +338,7 @@ let pauseStartTime = 0;
 let pausedAccumulatedMs = 0;
 let startLineCrossTime = null;
 
-// 青字（#stline-lap）：セクターまたは距離ラップ通過のたびにリセットされる区間ラップ起点
+// 青字（#stline-lap）：セクター優先（セクター未設定時は距離ラップ）でリセットされる区間ラップ起点
 let realSectorStartTime = null;
 let realSectorStarted = false;
 
@@ -362,6 +395,18 @@ let mapCenteredOnce = false;
 
 function hasConfiguredSectorLines() {
     return Boolean(lines.turnLine) || hasAnySectorLine;
+}
+
+function syncRealSectorBaseline(hitTime, resetDomNow = false) {
+    realSectorStartTime = hitTime;
+    realSectorStarted = true;
+    lastSectorCrossTime = hitTime;
+    if (resetDomNow) {
+        const stLapEl = document.getElementById('stline-lap');
+        if (stLapEl) {
+            stLapEl.textContent = "00:00.000";
+        }
+    }
 }
 
 function getEffectiveTime(rawNow = Date.now()) {
@@ -541,7 +586,7 @@ function recordDistanceSegmentLap(hitTime, targetDistM, segDistanceM, isManual, 
     updateLapList();
     localStorage.setItem('marathon_last_laps', JSON.stringify([...lapRecords].reverse()));
 
-    if (!isManual) {
+    if (!isManual && !hasConfiguredSectorLines()) {
         isFrozen = true;
         freezeDisplayTime = timeFormat(lapMs);
         freezeUntil = Date.now() + 5000;
@@ -553,11 +598,9 @@ function recordDistanceSegmentLap(hitTime, targetDistM, segDistanceM, isManual, 
         : totalDistanceM;
     distanceBaseM = resolvedBaseM;
 
-    // セクター未設定で距離ラップ優先のときは、青字区間ラップと SEC DIST をリセット（超過分を繰越）
+    // セクター未設定時は距離ラップで青字と SEC DIST もリセット（セクター設定時はセクター優先）
     if (!hasConfiguredSectorLines()) {
-        realSectorStartTime = hitTime;
-        realSectorStarted = true;
-        lastSectorCrossTime = hitTime;
+        syncRealSectorBaseline(hitTime, true);
         lastSectorCrossDistM = resolvedBaseM;
     }
 
@@ -592,10 +635,8 @@ function recordCustomSectorLap(hitTime, targetDistM, segDistanceM, tagName) {
     updateLapList();
     localStorage.setItem('marathon_last_laps', JSON.stringify([...lapRecords].reverse()));
 
-    // セクター通過で青字の区間ラップと SEC DIST をリセット
-    realSectorStartTime = hitTime;
-    realSectorStarted = true;
-    lastSectorCrossTime = hitTime;
+    // セクター通過で青字の区間ラップと SEC DIST を即時リセット
+    syncRealSectorBaseline(hitTime, true);
     lastSectorCrossDistM = totalDistanceM;
 }
 
@@ -632,9 +673,7 @@ function recordCircuitLap(hitTime, targetDistM, segDistanceM) {
     freezeUntil = Date.now() + 5000;
 
     currentLapStartTime = hitTime;
-    realSectorStartTime = hitTime;
-    realSectorStarted = true;
-    lastSectorCrossTime = hitTime;
+    syncRealSectorBaseline(hitTime, true);
     lastSectorCrossDistM = totalDistanceM;
     distanceBaseM = totalDistanceM;
     triggeredSectors = {};
@@ -644,20 +683,12 @@ function recordCircuitLap(hitTime, targetDistM, segDistanceM) {
     maxSpeedInLap = 0;
 }
 
-function updateLapList() {
-    if (lapRecords.length === 0) {
-        document.getElementById('lap').innerHTML = '';
-        return;
+function renderLapRowsHtml(records, bestMs, isSectorCol) {
+    if (!records || records.length === 0) {
+        return `<div class="lap-row" style="color:#888; justify-content:center;"><span>---</span></div>`;
     }
-    const lapOnly = lapRecords.filter(r => r.kind === 'circuit' || r.kind === 'distance');
-    const best = lapOnly.length > 0
-        ? Math.min(...lapOnly.map(r => r.lapMs))
-        : Math.min(...lapRecords.map(r => r.lapMs));
-    document.getElementById('best-display').innerHTML = `<span class="best-label">BEST LAP</span>${timeFormat(best)}`;
-
-    document.getElementById('lap').innerHTML = lapRecords.map(r => {
-        const isSector = (r.kind === 'sector');
-        const rowClass = isSector ? 'sector-row' : (r.lapMs === best ? 'best-lap' : '');
+    return records.map(r => {
+        const rowClass = isSectorCol ? 'sector-row' : (r.lapMs === bestMs ? 'best-lap' : '');
         const displayLabel = `${r.label.split('(')[0]}(${r.segDistanceM}m)`;
         return `
         <div class="lap-row ${rowClass}">
@@ -665,6 +696,43 @@ function updateLapList() {
             <span>${timeFormat(r.lapMs)}</span>
         </div>`;
     }).join('');
+}
+
+function updateLapList() {
+    const lapContainer = document.getElementById('lap');
+    if (!lapContainer) return;
+
+    if (lapRecords.length === 0) {
+        lapContainer.innerHTML = '';
+        return;
+    }
+
+    const distOrCircuitRecords = lapRecords.filter(r => r.kind === 'circuit' || r.kind === 'distance');
+    const sectorRecords = lapRecords.filter(r => r.kind === 'sector');
+
+    const bestBase = distOrCircuitRecords.length > 0
+        ? distOrCircuitRecords
+        : lapRecords;
+    const bestMs = Math.min(...bestBase.map(r => r.lapMs));
+    document.getElementById('best-display').innerHTML = `<span class="best-label">BEST LAP</span>${timeFormat(bestMs)}`;
+
+    const bestSectorMs = sectorRecords.length > 0
+        ? Math.min(...sectorRecords.map(r => r.lapMs))
+        : null;
+
+    const leftHtml = `
+        <div class="lap-col">
+            <div class="lap-col-title dist-title">DIST / LAP</div>
+            ${renderLapRowsHtml(distOrCircuitRecords, bestMs, false)}
+        </div>`;
+
+    const rightHtml = `
+        <div class="lap-col">
+            <div class="lap-col-title sec-title">SECTOR</div>
+            ${renderLapRowsHtml(sectorRecords, bestSectorMs, true)}
+        </div>`;
+
+    lapContainer.innerHTML = leftHtml + rightHtml;
 }
 
 function formatPace(secPerKm) {
@@ -737,8 +805,7 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
                         distM: Math.round(totalDistanceM)
                     });
 
-                    // セクター未設定時のみ距離ラップでリセット（セクター優先）
-                    if (!hasConfiguredSectorLines() && lapIntervalM > 0) {
+                    if (lapIntervalM > 0) {
                         while (totalDistanceM >= nextLapDistanceM) {
                             const ratio = Math.max(0, Math.min(1, (nextLapDistanceM - prevTotalM) / stepM));
                             const interpTime = prevTime + (cur.time - prevTime) * ratio;
@@ -775,12 +842,10 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
                             validStartDirection = hitLap.dir;
                             startTriggered = true;
                             startLineCrossTime = hitLap.time;
-                            realSectorStartTime = hitLap.time;
-                            realSectorStarted = true;
+                            syncRealSectorBaseline(hitLap.time, true);
                             currentLapStartTime = hitLap.time;
                             lastLapCrossTime = hitLap.time;
                             lastDistanceLapTime = hitLap.time;
-                            lastSectorCrossTime = hitLap.time;
                             lastSectorCrossDistM = 0;
                             totalDistanceM = 0;
                             distanceBaseM = 0;
@@ -811,11 +876,9 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
                     if (hitStart.dir === validStartDirection) {
                         startTriggered = true;
                         startLineCrossTime = hitStart.time;
-                        realSectorStartTime = hitStart.time;
-                        realSectorStarted = true;
+                        syncRealSectorBaseline(hitStart.time, true);
                         currentLapStartTime = hitStart.time;
                         lastDistanceLapTime = hitStart.time;
-                        lastSectorCrossTime = hitStart.time;
                         lastSectorCrossDistM = 0;
                         totalDistanceM = 0;
                         distanceBaseM = 0;
@@ -862,8 +925,7 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
                         distM: Math.round(totalDistanceM)
                     });
 
-                    // セクター未設定時のみ距離ラップでリセット（セクター優先）
-                    if (!hasConfiguredSectorLines() && lapIntervalM > 0) {
+                    if (lapIntervalM > 0) {
                         while (totalDistanceM >= nextLapDistanceM) {
                             const ratio = Math.max(0, Math.min(1, (nextLapDistanceM - prevTotalM) / stepM));
                             const interpTime = prevTime + (cur.time - prevTime) * ratio;
@@ -994,7 +1056,7 @@ function mainLoop() {
             }
         } else if (lapIntervalM > 0) {
             if (!hasStartLine || startTriggered) {
-                const distBaseTime = realSectorStarted && realSectorStartTime !== null
+                const distBaseTime = (realSectorStarted && realSectorStartTime !== null)
                     ? realSectorStartTime
                     : (lastDistanceLapTime || startLineCrossTime || startTime);
                 stLapEl.textContent = timeFormat(effNow - distBaseTime);
@@ -1172,13 +1234,10 @@ document.getElementById('gpxBtn').onclick = function() {
         return;
     }
 
-    const safeInterval = (typeof lapIntervalM !== 'undefined') ? lapIntervalM : 0;
-    const safeLaps = (typeof targetCircuitLaps !== 'undefined') ? targetCircuitLaps : 0;
-
     let gpx = `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="KLAP_MARATHON_GPS" xmlns="http://www.topografix.com/GPX/1/1">
 <metadata>
-    <desc>LAP_INTERVAL_M:${safeInterval};CIRCUIT_LAPS:${safeLaps}</desc>
+    <desc>LAP_INTERVAL_M:${lapIntervalM};CIRCUIT_LAPS:${targetCircuitLaps}</desc>
 </metadata>
 <trk><name>KLAP_MARATHON_${Date.now()}</name>
 <trkseg>`;
@@ -1205,31 +1264,18 @@ document.getElementById('gpxBtn').onclick = function() {
         gpx += `\n<trk><name>${trkName}</name><trkseg>\n<trkpt lat="${lineObj.p1.lat}" lon="${lineObj.p1.lon}"></trkpt>\n<trkpt lat="${lineObj.p2.lat}" lon="${lineObj.p2.lon}"></trkpt>\n</trkseg></trk>`;
     };
 
-    if (typeof startLine !== 'undefined') appendLineTrk(startLine, 'START_LINE');
-    if (typeof goalLine !== 'undefined') appendLineTrk(goalLine, 'GOAL_LINE');
-    if (typeof turnLine !== 'undefined') appendLineTrk(turnLine, 'TURN_LINE');
-    if (typeof lapLine !== 'undefined') appendLineTrk(lapLine, 'LAP_LINE');
-    if (typeof SECTOR_KEYS !== 'undefined' && typeof sectorLines !== 'undefined') {
-        SECTOR_KEYS.forEach((key, idx) => {
-            appendLineTrk(sectorLines[key], `SEC${idx + 1}_LINE`);
-        });
-    }
+    appendLineTrk(lines.startLine, 'START_LINE');
+    appendLineTrk(lines.goalLine, 'GOAL_LINE');
+    appendLineTrk(lines.turnLine, 'TURN_LINE');
+    appendLineTrk(lines.lapLine, 'LAP_LINE');
+    SECTOR_KEYS.forEach((key, idx) => {
+        appendLineTrk(lines.sectors[key], `SEC${idx + 1}_LINE`);
+    });
 
     gpx += `\n</gpx>`;
 
     const blob = new Blob([gpx], { type: 'application/gpx+xml' });
-    const fileName = `klap_marathon_${Date.now()}.gpx`;
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
-};
-
-function downloadFallback(blob, filename) {
+    const filename = `klap_marathon_${Date.now()}.gpx`;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -1237,8 +1283,8 @@ function downloadFallback(blob, filename) {
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+};
 
 window.addEventListener('resize', syncMapAspectRatio);
 window.addEventListener('orientationchange', () => setTimeout(syncMapAspectRatio, 200));
@@ -1312,10 +1358,3 @@ if ('serviceWorker' in navigator) {
 </script>
 </body>
 </html>
-```
-
-<ElicitationsGroup message="実際のテストや次の調整で気になる点があれば選択してください：">
-  <Elicitation label="セクター通過時の挙動を実走確認" query="修正後のklap-marw.htmlでセクター通過時に青字とSEC DISTが正しくリセットされるか確認したいです。"/>
-  <Elicitation label="500m設定の超過繰越を確認" query="500m距離設定で510m到達したときに10m繰越される挙動について詳しく確認したいです。"/>
-  <Elicitation label="Service Workerのキャッシュ更新を確認" query="修正を反映したのに古い画面が出る場合、Service Workerやブラウザキャッシュをどう更新すればよいですか？"/>
-</ElicitationsGroup>
