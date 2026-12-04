@@ -1155,7 +1155,17 @@ document.getElementById('historyBtn').onclick = () => {
 };
 
 document.getElementById('gpxBtn').onclick = async function() {
-    if (lapRecords.length === 0) {
+    const gpxPoints = [];
+    [...lapRecords].reverse().forEach(lap => {
+        if (Array.isArray(lap.points) && lap.points.length > 0) {
+            gpxPoints.push(...lap.points);
+        }
+    });
+    if (Array.isArray(currentLapPoints) && currentLapPoints.length > 0) {
+        gpxPoints.push(...currentLapPoints);
+    }
+
+    if (gpxPoints.length === 0 && lapRecords.length === 0) {
         alert("保存するデータがありません");
         return;
     }
@@ -1168,80 +1178,58 @@ document.getElementById('gpxBtn').onclick = async function() {
 <trk><name>KLAP_MARATHON_${new Date().getTime()}</name>
 <trkseg>`;
 
-    [...lapRecords].reverse().forEach(lap => {
-        if (lap.points && lap.points.length > 0) {
-            lap.points.forEach(p => {
-                const eleTag = (typeof p.ele === 'number' && !isNaN(p.ele))
-                    ? `\n<ele>${p.ele.toFixed(1)}</ele>`
-                    : '';
+    gpxPoints.forEach(p => {
+        const eleTag = (typeof p.ele === 'number' && !isNaN(p.ele))
+            ? `\n<ele>${p.ele.toFixed(1)}</ele>`
+            : '';
+        const spdMps = (typeof p.speed === 'number' && !isNaN(p.speed))
+            ? (p.speed / 3.6).toFixed(2)
+            : '0.00';
 
-                gpx += `\n<trkpt lat="${p.lat}" lon="${p.lon}">${eleTag}
+        gpx += `\n<trkpt lat="${p.lat}" lon="${p.lon}">${eleTag}
 <time>${p.time}</time>
-<extensions><speed>${(p.speed / 3.6).toFixed(2)}</speed></extensions>
+<extensions><speed>${spdMps}</speed></extensions>
 </trkpt>`;
-            });
-        }
     });
 
     gpx += `\n</trkseg>\n</trk>`;
 
-    if (lines.startLine) {
-        gpx += `\n<trk><name>START_LINE</name><trkseg>
-<trkpt lat="${lines.startLine.p1.lat}" lon="${lines.startLine.p1.lon}"></trkpt>
-<trkpt lat="${lines.startLine.p2.lat}" lon="${lines.startLine.p2.lon}"></trkpt>
-</trkseg></trk>`;
-    }
+    const appendLineTrk = (lineObj, trkName) => {
+        if (!lineObj || !lineObj.p1 || !lineObj.p2) return;
+        gpx += `\n<trk><name>${trkName}</name><trkseg>\n<trkpt lat="${lineObj.p1.lat}" lon="${lineObj.p1.lon}"></trkpt>\n<trkpt lat="${lineObj.p2.lat}" lon="${lineObj.p2.lon}"></trkpt>\n</trkseg></trk>`;
+    };
 
-    if (lines.goalLine) {
-        gpx += `\n<trk><name>GOAL_LINE</name><trkseg>
-<trkpt lat="${lines.goalLine.p1.lat}" lon="${lines.goalLine.p1.lon}"></trkpt>
-<trkpt lat="${lines.goalLine.p2.lat}" lon="${lines.goalLine.p2.lon}"></trkpt>
-</trkseg></trk>`;
-    }
-
-    if (lines.turnLine) {
-        gpx += `\n<trk><name>TURN_LINE</name><trkseg>
-<trkpt lat="${lines.turnLine.p1.lat}" lon="${lines.turnLine.p1.lon}"></trkpt>
-<trkpt lat="${lines.turnLine.p2.lat}" lon="${lines.turnLine.p2.lon}"></trkpt>
-</trkseg></trk>`;
-    }
-
-    if (lines.lapLine) {
-        gpx += `\n<trk><name>LAP_LINE</name><trkseg>
-<trkpt lat="${lines.lapLine.p1.lat}" lon="${lines.lapLine.p1.lon}"></trkpt>
-<trkpt lat="${lines.lapLine.p2.lat}" lon="${lines.lapLine.p2.lon}"></trkpt>
-</trkseg></trk>`;
-    }
-
+    appendLineTrk(startLine, 'START_LINE');
+    appendLineTrk(goalLine, 'GOAL_LINE');
+    appendLineTrk(turnLine, 'TURN_LINE');
+    appendLineTrk(lapLine, 'LAP_LINE');
     SECTOR_KEYS.forEach((key, idx) => {
-        const sLine = lines.sectors[key];
-        if (sLine) {
-            gpx += `\n<trk><name>SEC${idx + 1}_LINE</name><trkseg>
-<trkpt lat="${sLine.p1.lat}" lon="${sLine.p1.lon}"></trkpt>
-<trkpt lat="${sLine.p2.lat}" lon="${sLine.p2.lon}"></trkpt>
-</trkseg></trk>`;
-        }
+        appendLineTrk(sectorLines[key], `SEC${idx + 1}_LINE`);
     });
 
     gpx += `\n</gpx>`;
 
-    const filename = `klap_marathon_${new Date().getTime()}.gpx`;
     const blob = new Blob([gpx], { type: 'application/gpx+xml' });
-    const file = new File([blob], filename, { type: 'application/gpx+xml' });
+    const fileName = `klap_marathon_${new Date().getTime()}.gpx`;
+    const file = new File([blob], fileName, { type: 'application/gpx+xml' });
 
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
         try {
-            await navigator.share({
-                files: [file],
-                title: 'KLAP Marathon GPX',
-                text: `距離ラップ間隔: ${lapIntervalM}m`
-            });
+            await navigator.share({ files: [file], title: fileName });
+            return;
         } catch (err) {
-            if (err.name !== 'AbortError') downloadFallback(blob, filename);
+            if (err && err.name === 'AbortError') return;
         }
-    } else {
-        downloadFallback(blob, filename);
     }
+
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
 function downloadFallback(blob, filename) {
