@@ -739,9 +739,9 @@ function buildDistanceSectors(run) {
 function buildCustomSectors(run) {
     customSectors = [];
     const activeSecKeys = SECTOR_KEYS.filter(k => Boolean(gpxLines.sectors[k]));
-    if (activeSecKeys.length === 0 && !gpxLines.turnLine) return;
+    if (activeSecKeys.length === 0 && !gpxLines.turnLine && !gpxLines.lapLine) return;
 
-    const lapCrossSecs = [];
+    const lapCrossings = [];
     if (gpxLines.lapLine) {
         let validDir = null;
         let lastLapSec = -999;
@@ -749,12 +749,13 @@ function buildCustomSectors(run) {
             const hit = getLineIntersection(run.coords[i - 1], run.coords[i], gpxLines.lapLine);
             if (hit) {
                 const interpSec = run.timesSec[i - 1] + (run.timesSec[i] - run.timesSec[i - 1]) * hit.t;
+                const interpDist = run.dists[i - 1] + (run.dists[i] - run.dists[i - 1]) * hit.t;
                 if (validDir === null) {
                     validDir = hit.dir;
-                    lapCrossSecs.push(interpSec);
+                    lapCrossings.push({ sec: interpSec, dist: interpDist, coord: hit.coord, frameIndex: i });
                     lastLapSec = interpSec;
                 } else if (hit.dir === validDir && (interpSec - lastLapSec > LAP_COOLDOWN_SEC)) {
-                    lapCrossSecs.push(interpSec);
+                    lapCrossings.push({ sec: interpSec, dist: interpDist, coord: hit.coord, frameIndex: i });
                     lastLapSec = interpSec;
                 }
             }
@@ -762,10 +763,10 @@ function buildCustomSectors(run) {
     }
 
     const getLapNumberAtSec = (sec) => {
-        if (lapCrossSecs.length === 0) return null;
+        if (lapCrossings.length === 0) return null;
         let lapNo = 1;
-        for (let c = 0; c < lapCrossSecs.length; c++) {
-            if (sec > lapCrossSecs[c] + 0.5) {
+        for (let c = 0; c < lapCrossings.length; c++) {
+            if (sec > lapCrossings[c].sec + 0.5) {
                 lapNo = c + 2;
             }
         }
@@ -830,6 +831,21 @@ function buildCustomSectors(run) {
         });
     }
 
+    // 周回ライン（2回目以降の通過＝各周回の終わり）を最終セクター（S3など）として追加
+    if (lapCrossings.length >= 2 && activeSecKeys.length >= 1) {
+        const finalSectorNo = activeSecKeys.length + 1;
+        for (let c = 1; c < lapCrossings.length; c++) {
+            const lc = lapCrossings[c];
+            hits.push({
+                label: `S${finalSectorNo}(L${c})`,
+                splitSec: lc.sec,
+                targetDistM: Math.round(lc.dist),
+                endCoord: lc.coord,
+                frameIndex: lc.frameIndex
+            });
+        }
+    }
+
     if (hits.length === 0) return;
     hits.sort((a, b) => a.splitSec - b.splitSec);
 
@@ -865,7 +881,7 @@ function buildCustomSectors(run) {
     });
 
     const lastIdx = run.coords.length - 1;
-    if (run.totalTimeSec > prevTimeSec + 0.5) {
+    if (!gpxLines.lapLine && run.totalTimeSec > prevTimeSec + 0.5) {
         const durSec = Math.max(0.001, run.totalTimeSec - prevTimeSec);
         const segDist = Math.max(1, run.totalDistM - prevDistM);
         const sliceSpeeds = run.speeds.slice(prevIdx, lastIdx + 1);
