@@ -304,7 +304,7 @@
         <button id="pauseBtn" type="button">PAUSE</button>
         <button id="lapBtn" type="button">LAP</button>
         <button id="historyBtn" type="button">HISTORY</button>
-        <button id="analyzerBtn" type="button" onclick="location.href='analyzer_3.html'">ANALYZER</button>
+        <button id="analyzerBtn" type="button" onclick="location.href='analyzer.html'">ANALYZER</button>
         <button id="gpxBtn" type="button" style="display:none; background:var(--hrc-orange); color:#fff; border-color:var(--hrc-orange);">GPX</button>
         <button id="settingsBtn" type="button" onclick="location.href='index.html'">SET</button>
         <button id="reloadBtn" type="button" onclick="location.reload()">RELOAD</button>
@@ -767,8 +767,30 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
     const cur = { lat: currLat, lon: currLon, time: effNow };
 
     if (swState === 1) {
-        if (courseMode === 'circuit' && lines.lapLine) {
-            const canAccumulate = startTriggered;
+        if (courseMode === 'circuit') {
+            const circuitGateLine = lines.lapLine || lines.startLine;
+
+            // スタートラインが別途設定されている場合、初回通過時にリアルラップ基準も合わせる
+            if (lines.startLine && lastPos && !startTriggered) {
+                const hitStartGate = getIntersection(lastPos, cur, lines.startLine);
+                if (hitStartGate && (hitStartGate.time - startTime > startCooldownMs)) {
+                    if (validStartDirection === null) validStartDirection = hitStartGate.dir;
+                    if (hitStartGate.dir === validStartDirection) {
+                        startTriggered = true;
+                        startLineCrossTime = hitStartGate.time;
+                        syncRealSectorBaseline(hitStartGate.time, true);
+                        currentLapStartTime = hitStartGate.time;
+                        lastLapCrossTime = hitStartGate.time;
+                        lastDistanceLapTime = hitStartGate.time;
+                        lastSectorCrossDistM = 0;
+                        totalDistanceM = 0;
+                        distanceBaseM = 0;
+                        nextLapDistanceM = lapIntervalM > 0 ? lapIntervalM : 0;
+                    }
+                }
+            }
+
+            const canAccumulate = !circuitGateLine || startTriggered;
             if (canAccumulate && lastPos) {
                 const stepM = calcDistanceMeters(lastPos.lat, lastPos.lon, cur.lat, cur.lon);
                 if (stepM >= 0.5 && stepM < 200) {
@@ -818,6 +840,7 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
                 }
             }
 
+            // セクター通過判定（S1, S2...）：通過ごとにリアルラップをリセットし、次の区間へ進める
             if (lastPos && canAccumulate && hasAnySectorLine) {
                 SECTOR_KEYS.forEach((key, idx) => {
                     const sLine = lines.sectors[key];
@@ -828,14 +851,17 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
                         if (sinceStartOk && sinceLastSecOk) {
                             triggeredSectors[key] = true;
                             const secSegDist = Math.max(0, Math.round(totalDistanceM - lastSectorCrossDistM));
-                            recordCustomSectorLap(hitSec.time, Math.round(totalDistanceM), secSegDist, `S${idx + 1}(L${circuitLapCounter + 1})`);
+                            const secLabel = `S${idx + 1}(L${circuitLapCounter + 1})`;
+                            recordCustomSectorLap(hitSec.time, Math.round(totalDistanceM), secSegDist, secLabel);
                         }
                     }
                 });
             }
 
-            if (lastPos) {
-                const hitLap = getIntersection(lastPos, cur, lines.lapLine);
+            // 周回ライン（またはゴール／スタートライン）通過判定：S2〜ゴールを S3 として記録し、規定周回で終了
+            const finishOrLapLine = circuitGateLine || lines.goalLine;
+            if (lastPos && finishOrLapLine) {
+                const hitLap = getIntersection(lastPos, cur, finishOrLapLine);
                 if (hitLap) {
                     if (!startTriggered) {
                         if (hitLap.time - startTime > startCooldownMs) {
@@ -855,8 +881,10 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
                             seqSectorCounter = 0;
                         }
                     } else if (hitLap.dir === validStartDirection && (hitLap.time - lastLapCrossTime > lapCooldownMs)) {
-                        const segDist = Math.max(0, Math.round(totalDistanceM - lastSectorCrossDistM));
-                        recordCircuitLap(hitLap.time, Math.round(totalDistanceM), segDist);
+                        const currentLapNo = circuitLapCounter + 1;
+                        const s3SegDist = Math.max(0, Math.round(totalDistanceM - lastSectorCrossDistM));
+                        recordCustomSectorLap(hitLap.time, Math.round(totalDistanceM), s3SegDist, `S3(L${currentLapNo})`);
+                        recordCircuitLap(hitLap.time, Math.round(totalDistanceM), Math.round(totalDistanceM - (distanceBaseM || 0)));
                         lastLapCrossTime = hitLap.time;
 
                         if (targetCircuitLaps > 0 && circuitLapCounter >= targetCircuitLaps) {
@@ -1045,7 +1073,7 @@ function mainLoop() {
 
         // 青（#stline-lap）：セクター優先でリセット、セクター未設定時は距離ラップ刻み、どちらも無ければスタート基準
         const stLapEl = document.getElementById('stline-lap');
-        const hasStartLine = (courseMode === 'circuit') ? Boolean(lines.lapLine) : Boolean(lines.startLine);
+        const hasStartLine = (courseMode === 'circuit') ? Boolean(lines.lapLine || lines.startLine) : Boolean(lines.startLine);
         if (hasConfiguredSectorLines()) {
             if (realSectorStarted && realSectorStartTime !== null) {
                 stLapEl.textContent = timeFormat(effNow - realSectorStartTime);
@@ -1105,7 +1133,7 @@ document.getElementById('startBtn').onclick = function() {
         document.getElementById('debug-intv').textContent = lapIntervalM;
         document.getElementById('debug-laps').textContent = targetCircuitLaps > 0 ? targetCircuitLaps : '∞';
 
-        const noStartGate = (courseMode === 'circuit') ? !lines.lapLine : !lines.startLine;
+        const noStartGate = (courseMode === 'circuit') ? !(lines.lapLine || lines.startLine) : !lines.startLine;
 
         swState = 1;
         startTime = Date.now();
@@ -1264,12 +1292,13 @@ document.getElementById('gpxBtn').onclick = function() {
         gpx += `\n<trk><name>${trkName}</name><trkseg>\n<trkpt lat="${lineObj.p1.lat}" lon="${lineObj.p1.lon}"></trkpt>\n<trkpt lat="${lineObj.p2.lat}" lon="${lineObj.p2.lon}"></trkpt>\n</trkseg></trk>`;
     };
 
-    appendLineTrk(lines.startLine, 'START_LINE');
-    appendLineTrk(lines.goalLine, 'GOAL_LINE');
-    appendLineTrk(lines.turnLine, 'TURN_LINE');
-    appendLineTrk(lines.lapLine, 'LAP_LINE');
+    appendLineTrk(lines.startLine || readStoredLine('startLine'), 'START_LINE');
+    appendLineTrk(lines.goalLine || readStoredLine('goalLine'), 'GOAL_LINE');
+    appendLineTrk(lines.turnLine || readStoredLine('turnLine'), 'TURN_LINE');
+    appendLineTrk(lines.lapLine || readStoredLine('lapLine'), 'LAP_LINE');
     SECTOR_KEYS.forEach((key, idx) => {
-        appendLineTrk(lines.sectors[key], `SEC${idx + 1}_LINE`);
+        const secLine = (lines.sectors && lines.sectors[key]) || readStoredLine(key);
+        appendLineTrk(secLine, `SEC${idx + 1}_LINE`);
     });
 
     gpx += `\n</gpx>`;
