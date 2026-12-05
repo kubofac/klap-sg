@@ -1,4 +1,4 @@
-const CACHE_NAME = 'KLAP-SG';
+const CACHE_NAME = 'KLAP-SG-v1.0';
 const urlsToCache = [
   '/',
   '/index.html',
