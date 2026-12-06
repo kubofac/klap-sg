@@ -338,7 +338,7 @@ let pauseStartTime = 0;
 let pausedAccumulatedMs = 0;
 let startLineCrossTime = null;
 
-// 青字（#stline-lap）：セクター優先（セクター未設定時は距離ラップ）でリセットされる区間ラップ起点
+// 青字（#stline-lap）：マラソン時はセクター/距離ラップ起点、周回時は毎周ラップ起点
 let realSectorStartTime = null;
 let realSectorStarted = false;
 
@@ -355,6 +355,7 @@ let lastSectorCrossDistM = 0;
 let circuitLapCounter = 0;
 let currentLapStartTime = 0;
 let lastLapCrossTime = 0;
+let lastCompletedCircuitLapMs = null;
 
 let lapRecords = [];
 
@@ -401,7 +402,7 @@ function syncRealSectorBaseline(hitTime, resetDomNow = false) {
     realSectorStartTime = hitTime;
     realSectorStarted = true;
     lastSectorCrossTime = hitTime;
-    if (resetDomNow) {
+    if (resetDomNow && courseMode !== 'circuit') {
         const stLapEl = document.getElementById('stline-lap');
         if (stLapEl) {
             stLapEl.textContent = "00:00.000";
@@ -551,6 +552,9 @@ function getIntersection(p1, p2, line) {
     const u = ((x2 - x1) * (y1 - y3) - (y2 - y1) * (x1 - x3)) / den;
     if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
         return {
+            t,
+            lat: y1 + (y2 - y1) * t,
+            lon: x1 + (x2 - x1) * t,
             time: p1.time + (p2.time - p1.time) * t,
             dir: ((x4 - x3) * (y2 - y1) - (y4 - y3) * (x2 - x1)) > 0 ? 1 : -1
         };
@@ -598,7 +602,6 @@ function recordDistanceSegmentLap(hitTime, targetDistM, segDistanceM, isManual, 
         : totalDistanceM;
     distanceBaseM = resolvedBaseM;
 
-    // セクター未設定時は距離ラップで青字と SEC DIST もリセット（セクター設定時はセクター優先）
     if (!hasConfiguredSectorLines()) {
         syncRealSectorBaseline(hitTime, true);
         lastSectorCrossDistM = resolvedBaseM;
@@ -635,7 +638,6 @@ function recordCustomSectorLap(hitTime, targetDistM, segDistanceM, tagName) {
     updateLapList();
     localStorage.setItem('marathon_last_laps', JSON.stringify([...lapRecords].reverse()));
 
-    // セクター通過で青字の区間ラップと SEC DIST を即時リセット
     syncRealSectorBaseline(hitTime, true);
     lastSectorCrossDistM = totalDistanceM;
 }
@@ -648,6 +650,7 @@ function recordCircuitLap(hitTime, targetDistM, segDistanceM) {
     const cleanSegDistM = Math.max(0, Math.round(segDistanceM));
 
     circuitLapCounter++;
+    lastCompletedCircuitLapMs = lapMs;
     const distKm = Math.max(0.001, cleanSegDistM / 1000);
     const paceSecPerKm = (lapMs / 1000) / distKm;
 
@@ -743,7 +746,6 @@ function formatPace(secPerKm) {
     return `${min}'${sec.toString().padStart(2, '0')}"`;
 }
 
-// SEC DIST：セクター設定があればセクター通過基準、なければ距離ラップ基準（超過分を自動加算）
 function getCurrentSectorDistM() {
     if (swState === 0) return 0;
     const baseM = hasConfiguredSectorLines() ? lastSectorCrossDistM : distanceBaseM;
@@ -770,7 +772,6 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
         if (courseMode === 'circuit') {
             const circuitGateLine = lines.lapLine || lines.startLine;
 
-            // スタートラインが別途設定されている場合、初回通過時にリアルラップ基準も合わせる
             if (lines.startLine && lastPos && !startTriggered) {
                 const hitStartGate = getIntersection(lastPos, cur, lines.startLine);
                 if (hitStartGate && (hitStartGate.time - startTime > startCooldownMs)) {
@@ -791,6 +792,14 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
             }
 
             const canAccumulate = !circuitGateLine || startTriggered;
+            let validEleForStep = (typeof rawAltitudeM === 'number' && !isNaN(rawAltitudeM)) ? rawAltitudeM : null;
+            if (validEleForStep !== null && lastAltitudeM !== null && Math.abs(validEleForStep - lastAltitudeM) > 50) {
+                validEleForStep = lastAltitudeM;
+            }
+            if (validEleForStep !== null) {
+                lastAltitudeM = validEleForStep;
+            }
+
             if (canAccumulate && lastPos) {
                 const stepM = calcDistanceMeters(lastPos.lat, lastPos.lon, cur.lat, cur.lon);
                 if (stepM >= 0.5 && stepM < 200) {
@@ -808,20 +817,10 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
                         maxSpeedInLap = Math.round(currentSpeedKmh);
                     }
 
-                    let validEle = (typeof rawAltitudeM === 'number' && !isNaN(rawAltitudeM))
-                        ? rawAltitudeM
-                        : null;
-                    if (validEle !== null && lastAltitudeM !== null && Math.abs(validEle - lastAltitudeM) > 50) {
-                        validEle = lastAltitudeM;
-                    }
-                    if (validEle !== null) {
-                        lastAltitudeM = validEle;
-                    }
-
                     currentLapPoints.push({
                         lat: cur.lat,
                         lon: cur.lon,
-                        ele: validEle,
+                        ele: validEleForStep,
                         time: new Date(cur.time).toISOString(),
                         speed: currentSpeedKmh,
                         distM: Math.round(totalDistanceM)
@@ -840,7 +839,7 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
                 }
             }
 
-            // セクター通過判定（S1, S2...）：通過ごとにリアルラップをリセットし、次の区間へ進める
+            // セクター通過判定（S1, S2...）
             if (lastPos && canAccumulate && hasAnySectorLine) {
                 SECTOR_KEYS.forEach((key, idx) => {
                     const sLine = lines.sectors[key];
@@ -881,6 +880,19 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
                             seqSectorCounter = 0;
                         }
                     } else if (hitLap.dir === validStartDirection && (hitLap.time - lastLapCrossTime > lapCooldownMs)) {
+                        const extraDistM = calcDistanceMeters(lastPos.lat, lastPos.lon, hitLap.lat, hitLap.lon);
+                        if (extraDistM > 0.1 && extraDistM < 200) {
+                            totalDistanceM += extraDistM;
+                        }
+                        currentLapPoints.push({
+                            lat: hitLap.lat,
+                            lon: hitLap.lon,
+                            ele: validEleForStep,
+                            time: new Date(hitLap.time).toISOString(),
+                            speed: currentSpeedKmh,
+                            distM: Math.round(totalDistanceM)
+                        });
+
                         const currentLapNo = circuitLapCounter + 1;
                         const s3SegDist = Math.max(0, Math.round(totalDistanceM - lastSectorCrossDistM));
                         recordCustomSectorLap(hitLap.time, Math.round(totalDistanceM), s3SegDist, `S3(L${currentLapNo})`);
@@ -1066,54 +1078,79 @@ function timeFormat(ms) {
 
 function mainLoop() {
     const rawNow = Date.now();
+    const stLapEl = document.getElementById('stline-lap');
+    const d1 = document.getElementById('display1');
+
     if (swState === 1 || swState === 3) {
         const effNow = getEffectiveTime(rawNow);
         const pauseTag = (swState === 3) ? " [PAUSE]" : "";
         document.getElementById('display').textContent = "TOTAL " + timeFormat(effNow - startTime) + pauseTag;
 
-        // 青（#stline-lap）：セクター優先でリセット、セクター未設定時は距離ラップ刻み、どちらも無ければスタート基準
-        const stLapEl = document.getElementById('stline-lap');
-        const hasStartLine = (courseMode === 'circuit') ? Boolean(lines.lapLine || lines.startLine) : Boolean(lines.startLine);
-        if (hasConfiguredSectorLines()) {
-            if (realSectorStarted && realSectorStartTime !== null) {
-                stLapEl.textContent = timeFormat(effNow - realSectorStartTime);
-            } else if (!hasStartLine || startTriggered) {
-                stLapEl.textContent = timeFormat(effNow - startTime);
+        if (courseMode === 'circuit') {
+            // 周回モード：青字（#stline-lap）＝毎周ラップ、黒字（#display1）＝スタートからのラップ
+            const hasStartGate = Boolean(lines.lapLine || lines.startLine);
+            if (!hasStartGate || startTriggered) {
+                stLapEl.textContent = timeFormat(effNow - (currentLapStartTime || startTime));
+            } else if (lastCompletedCircuitLapMs !== null) {
+                stLapEl.textContent = timeFormat(lastCompletedCircuitLapMs);
             } else {
                 stLapEl.textContent = "00:00.000";
             }
-        } else if (lapIntervalM > 0) {
-            if (!hasStartLine || startTriggered) {
-                const distBaseTime = (realSectorStarted && realSectorStartTime !== null)
-                    ? realSectorStartTime
-                    : (lastDistanceLapTime || startLineCrossTime || startTime);
-                stLapEl.textContent = timeFormat(effNow - distBaseTime);
-            } else {
-                stLapEl.textContent = "00:00.000";
-            }
-        } else if (hasStartLine) {
-            if (startTriggered && startLineCrossTime !== null) {
-                stLapEl.textContent = timeFormat(effNow - startLineCrossTime);
-            } else {
-                stLapEl.textContent = "00:00.000";
-            }
-        } else {
-            stLapEl.textContent = timeFormat(effNow - startTime);
-        }
 
-        const d1 = document.getElementById('display1');
-        if (swState === 3) {
-            d1.textContent = timeFormat(effNow - (currentLapStartTime || startTime));
-            d1.style.color = "var(--hrc-orange)";
-        } else if (isFrozen && rawNow < freezeUntil) {
-            d1.textContent = freezeDisplayTime;
-            d1.style.color = "#000";
+            if (swState === 3) {
+                d1.textContent = timeFormat(effNow - (startLineCrossTime || startTime));
+                d1.style.color = "var(--hrc-orange)";
+            } else {
+                d1.textContent = timeFormat(effNow - (startLineCrossTime || startTime));
+                d1.style.color = "#000";
+                isFrozen = false;
+            }
         } else {
-            d1.textContent = timeFormat(effNow - (currentLapStartTime || startTime));
-            d1.style.color = "#000";
-            isFrozen = false;
+            // マラソンモード：青字（#stline-lap）＝セクター/距離ラップ、黒字（#display1）＝ラップ経過
+            const hasStartLine = Boolean(lines.startLine);
+            if (hasConfiguredSectorLines()) {
+                if (realSectorStarted && realSectorStartTime !== null) {
+                    stLapEl.textContent = timeFormat(effNow - realSectorStartTime);
+                } else if (!hasStartLine || startTriggered) {
+                    stLapEl.textContent = timeFormat(effNow - startTime);
+                } else {
+                    stLapEl.textContent = "00:00.000";
+                }
+            } else if (lapIntervalM > 0) {
+                if (!hasStartLine || startTriggered) {
+                    const distBaseTime = (realSectorStarted && realSectorStartTime !== null)
+                        ? realSectorStartTime
+                        : (lastDistanceLapTime || startLineCrossTime || startTime);
+                    stLapEl.textContent = timeFormat(effNow - distBaseTime);
+                } else {
+                    stLapEl.textContent = "00:00.000";
+                }
+            } else if (hasStartLine) {
+                if (startTriggered && startLineCrossTime !== null) {
+                    stLapEl.textContent = timeFormat(effNow - startLineCrossTime);
+                } else {
+                    stLapEl.textContent = "00:00.000";
+                }
+            } else {
+                stLapEl.textContent = timeFormat(effNow - startTime);
+            }
+
+            if (swState === 3) {
+                d1.textContent = timeFormat(effNow - (currentLapStartTime || startTime));
+                d1.style.color = "var(--hrc-orange)";
+            } else if (isFrozen && rawNow < freezeUntil) {
+                d1.textContent = freezeDisplayTime;
+                d1.style.color = "#000";
+            } else {
+                d1.textContent = timeFormat(effNow - (currentLapStartTime || startTime));
+                d1.style.color = "#000";
+                isFrozen = false;
+            }
         }
+    } else if (swState === 2 && courseMode === 'circuit' && lastCompletedCircuitLapMs !== null) {
+        stLapEl.textContent = timeFormat(lastCompletedCircuitLapMs);
     }
+
     const secDistM = getCurrentSectorDistM();
     document.getElementById('speed_val').textContent = (swState === 3) ? 0 : Math.round(currentSpeedKmh);
     document.getElementById('max_speed_val').textContent = maxSpeedInLap;
@@ -1139,10 +1176,11 @@ document.getElementById('startBtn').onclick = function() {
         startTime = Date.now();
         pauseStartTime = 0;
         pausedAccumulatedMs = 0;
-        startLineCrossTime = null;
+        startLineCrossTime = noStartGate ? startTime : null;
         realSectorStartTime = noStartGate ? startTime : null;
         realSectorStarted = noStartGate;
         lastLapCrossTime = 0;
+        lastCompletedCircuitLapMs = null;
         currentLapStartTime = startTime;
         lastDistanceLapTime = startTime;
         lastSectorCrossTime = startTime;
@@ -1172,6 +1210,7 @@ document.getElementById('startBtn').onclick = function() {
         document.getElementById('lap').innerHTML = '';
         document.getElementById('best-display').innerHTML = `<span class="best-label">BEST LAP</span>00:00.000`;
         document.getElementById('stline-lap').textContent = "00:00.000";
+        document.getElementById('display1').textContent = "00:00.000";
         document.getElementById('display1').style.color = "#000";
     } else {
         if (swState === 3 && pauseStartTime > 0) {
