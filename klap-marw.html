@@ -551,11 +551,13 @@ function getIntersection(p1, p2, line) {
     const t = ((x4 - x3) * (y1 - y3) - (y4 - y3) * (x1 - x3)) / den;
     const u = ((x2 - x1) * (y1 - y3) - (y2 - y1) * (x1 - x3)) / den;
     if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+        const rawInterpTime = p1.time + (p2.time - p1.time) * t;
+        const safeTime = Math.max(p1.time + 1, Math.min(p2.time, rawInterpTime));
         return {
             t,
             lat: y1 + (y2 - y1) * t,
             lon: x1 + (x2 - x1) * t,
-            time: p1.time + (p2.time - p1.time) * t,
+            time: safeTime,
             dir: ((x4 - x3) * (y2 - y1) - (y4 - y3) * (x2 - x1)) > 0 ? 1 : -1
         };
     }
@@ -766,7 +768,8 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
     }
 
     const effNow = getEffectiveTime(rawNow);
-    const cur = { lat: currLat, lon: currLon, time: effNow };
+    const safeCurTime = (lastPos && effNow <= lastPos.time) ? lastPos.time + 1 : effNow;
+    const cur = { lat: currLat, lon: currLon, time: safeCurTime };
 
     if (swState === 1) {
         if (courseMode === 'circuit') {
@@ -829,7 +832,7 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
                     if (lapIntervalM > 0) {
                         while (totalDistanceM >= nextLapDistanceM) {
                             const ratio = Math.max(0, Math.min(1, (nextLapDistanceM - prevTotalM) / stepM));
-                            const interpTime = prevTime + (cur.time - prevTime) * ratio;
+                            const interpTime = Math.max(prevTime + 1, prevTime + (cur.time - prevTime) * ratio);
                             const segDist = Math.max(1, Math.round(totalDistanceM - distanceBaseM));
                             const boundaryM = nextLapDistanceM;
                             recordDistanceSegmentLap(interpTime, boundaryM, segDist, false, boundaryM);
@@ -857,7 +860,7 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
                 });
             }
 
-            // 周回ライン（またはゴール／スタートライン）通過判定：S2〜ゴールを S3 として記録し、規定周回で終了
+            // 周回ライン通過判定：S3(L1/L2) と L1/L2 を確定し、規定周回で終了
             const finishOrLapLine = circuitGateLine || lines.goalLine;
             if (lastPos && finishOrLapLine) {
                 const hitLap = getIntersection(lastPos, cur, finishOrLapLine);
@@ -968,7 +971,7 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
                     if (lapIntervalM > 0) {
                         while (totalDistanceM >= nextLapDistanceM) {
                             const ratio = Math.max(0, Math.min(1, (nextLapDistanceM - prevTotalM) / stepM));
-                            const interpTime = prevTime + (cur.time - prevTime) * ratio;
+                            const interpTime = Math.max(prevTime + 1, prevTime + (cur.time - prevTime) * ratio);
                             const segDist = Math.max(1, Math.round(totalDistanceM - distanceBaseM));
                             const boundaryM = nextLapDistanceM;
                             recordDistanceSegmentLap(interpTime, boundaryM, segDist, false, boundaryM);
@@ -1087,7 +1090,6 @@ function mainLoop() {
         document.getElementById('display').textContent = "TOTAL " + timeFormat(effNow - startTime) + pauseTag;
 
         if (courseMode === 'circuit') {
-            // 周回モード：青字（#stline-lap）＝毎周ラップ、黒字（#display1）＝スタートからのラップ
             const hasStartGate = Boolean(lines.lapLine || lines.startLine);
             if (!hasStartGate || startTriggered) {
                 stLapEl.textContent = timeFormat(effNow - (currentLapStartTime || startTime));
@@ -1106,7 +1108,6 @@ function mainLoop() {
                 isFrozen = false;
             }
         } else {
-            // マラソンモード：青字（#stline-lap）＝セクター/距離ラップ、黒字（#display1）＝ラップ経過
             const hasStartLine = Boolean(lines.startLine);
             if (hasConfiguredSectorLines()) {
                 if (realSectorStarted && realSectorStartTime !== null) {
@@ -1284,17 +1285,23 @@ document.getElementById('historyBtn').onclick = () => {
 };
 
 document.getElementById('gpxBtn').onclick = function() {
-    const gpxPoints = [];
+    const rawGpxPoints = [];
     if (Array.isArray(lapRecords) && lapRecords.length > 0) {
         [...lapRecords].reverse().forEach(lap => {
             if (Array.isArray(lap.points) && lap.points.length > 0) {
-                gpxPoints.push(...lap.points);
+                rawGpxPoints.push(...lap.points);
             }
         });
     }
     if (Array.isArray(currentLapPoints) && currentLapPoints.length > 0) {
-        gpxPoints.push(...currentLapPoints);
+        rawGpxPoints.push(...currentLapPoints);
     }
+
+    const gpxPoints = [...rawGpxPoints].sort((a, b) => {
+        const ta = a && a.time ? new Date(a.time).getTime() : 0;
+        const tb = b && b.time ? new Date(b.time).getTime() : 0;
+        return ta - tb;
+    });
 
     if (gpxPoints.length === 0 && (!Array.isArray(lapRecords) || lapRecords.length === 0)) {
         alert("GPXデータがありません");
