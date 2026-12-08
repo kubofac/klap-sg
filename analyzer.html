@@ -6,10 +6,10 @@
     <title>KLAP MARATHON ANALYZER</title>
 
     <link rel="manifest" href="/manifest.json">
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1"></script>
+    <link rel="stylesheet" href="[https://unpkg.com/leaflet@1.9.4/dist/leaflet.css](https://unpkg.com/leaflet@1.9.4/dist/leaflet.css)" />
+    <script src="[https://unpkg.com/leaflet@1.9.4/dist/leaflet.js](https://unpkg.com/leaflet@1.9.4/dist/leaflet.js)"></script>
+    <script src="[https://cdn.jsdelivr.net/npm/chart.js](https://cdn.jsdelivr.net/npm/chart.js)"></script>
+    <script src="[https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1](https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1)"></script>
     <style>
         :root { --hrc-red: #ff4444; --hrc-blue: #33ccff; --hrc-purple: #e040fb; --hrc-orange: #ff9900; --hrc-yellow: #ffff00; --hrc-green: #33ff77; --hrc-cyan: #00e5ff; }
         html, body { overflow: hidden; width: 100%; height: 100%; background: #000; margin: 0; padding: 0; font-family: sans-serif; color: #fff; position: fixed; touch-action: none; }
@@ -290,7 +290,7 @@ window.onload = () => {
         attributionControl: false
     }).setView([35.68, 139.76], 15);
 
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    L.tileLayer('[https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/](https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/){z}/{y}/{x}', {
         maxZoom: 24,
         maxNativeZoom: 18
     }).addTo(map);
@@ -421,7 +421,7 @@ function updateModeTabs() {
     if (analysisMode === 'circuit') {
         titleEl.textContent = 'CIRCUIT LAPS (LAP LINE)';
     } else if (analysisMode === 'sector') {
-        titleEl.textContent = 'CUSTOM SECTORS (S1 - S10 / TURN)';
+        titleEl.textContent = 'CUSTOM SECTORS (S1-S3 / SEC4 / SEC5-SEC7)';
     } else {
         titleEl.textContent = 'DISTANCE SECTORS (START → GOAL)';
     }
@@ -566,19 +566,8 @@ function processFullRunGPX(xml) {
         });
     }
 
-    if (gpxLines.turnLine) {
-        if (!gpxLines.goalLine && gpxLines.startLine) {
-            gpxLines.goalLine = cloneCoordLine(gpxLines.startLine);
-        }
-        const forwardIndices = [1, 2, 3, 4].filter(n => Boolean(gpxLines.sectors[`sec${n}Line`]));
-        const reversed = [...forwardIndices].reverse();
-        reversed.forEach((srcNum, idx) => {
-            const dstNum = 5 + idx;
-            const dstKey = `sec${dstNum}Line`;
-            if (dstNum <= 10 && !gpxLines.sectors[dstKey]) {
-                gpxLines.sectors[dstKey] = cloneCoordLine(gpxLines.sectors[`sec${srcNum}Line`]);
-            }
-        });
+    if (gpxLines.turnLine && !gpxLines.goalLine && gpxLines.startLine) {
+        gpxLines.goalLine = cloneCoordLine(gpxLines.startLine);
     }
 
     if (rawTrkPts.length === 0) {
@@ -792,89 +781,142 @@ function buildCustomSectors(run) {
     const activeSecKeys = SECTOR_KEYS.filter(k => Boolean(gpxLines.sectors[k]));
     if (activeSecKeys.length === 0 && !gpxLines.turnLine && !gpxLines.lapLine) return;
 
-    const lapCrossings = getLapLineCrossings(run);
+    const hits = [];
+    let lastAnyHitSec = -999;
 
-    const getLapNumberAtSec = (sec) => {
-        if (lapCrossings.length === 0) return null;
-        let lapNo = 1;
-        for (let c = 0; c < lapCrossings.length; c++) {
-            if (sec > lapCrossings[c].sec + 0.5) {
-                lapNo = c + 2;
+    if (gpxLines.turnLine) {
+        const outDone = {};
+        const retDone = {};
+        let turnDone = false;
+
+        for (let i = 1; i < run.coords.length; i++) {
+            if (!turnDone) {
+                [1, 2, 3].forEach(secNum => {
+                    const key = `sec${secNum}Line`;
+                    const sLine = gpxLines.sectors[key];
+                    if (sLine && !outDone[key]) {
+                        const hitSec = getLineIntersection(run.coords[i - 1], run.coords[i], sLine);
+                        if (hitSec) {
+                            const interpSec = run.timesSec[i - 1] + (run.timesSec[i] - run.timesSec[i - 1]) * hitSec.t;
+                            if (interpSec - lastAnyHitSec >= SECTOR_COOLDOWN_SEC) {
+                                outDone[key] = true;
+                                lastAnyHitSec = interpSec;
+                                const interpDist = run.dists[i - 1] + (run.dists[i] - run.dists[i - 1]) * hitSec.t;
+                                hits.push({
+                                    label: `S${secNum}`,
+                                    splitSec: interpSec,
+                                    targetDistM: Math.round(interpDist),
+                                    endCoord: hitSec.coord,
+                                    frameIndex: i
+                                });
+                            }
+                        }
+                    }
+                });
+            }
+
+            if (!turnDone) {
+                const hitTurn = getLineIntersection(run.coords[i - 1], run.coords[i], gpxLines.turnLine);
+                if (hitTurn) {
+                    const interpSec = run.timesSec[i - 1] + (run.timesSec[i] - run.timesSec[i - 1]) * hitTurn.t;
+                    if (interpSec - lastAnyHitSec >= SECTOR_COOLDOWN_SEC) {
+                        turnDone = true;
+                        lastAnyHitSec = interpSec;
+                        const interpDist = run.dists[i - 1] + (run.dists[i] - run.dists[i - 1]) * hitTurn.t;
+                        hits.push({
+                            label: 'SEC4',
+                            splitSec: interpSec,
+                            targetDistM: Math.round(interpDist),
+                            endCoord: hitTurn.coord,
+                            frameIndex: i
+                        });
+                    }
+                }
+            }
+
+            if (turnDone) {
+                const returnMap = [
+                    { srcNum: 3, dstLabel: 'SEC5' },
+                    { srcNum: 2, dstLabel: 'SEC6' },
+                    { srcNum: 1, dstLabel: 'SEC7' }
+                ];
+                returnMap.forEach(({ srcNum, dstLabel }) => {
+                    const key = `sec${srcNum}Line`;
+                    const sLine = gpxLines.sectors[key];
+                    if (sLine && !retDone[key]) {
+                        const hitSec = getLineIntersection(run.coords[i - 1], run.coords[i], sLine);
+                        if (hitSec) {
+                            const interpSec = run.timesSec[i - 1] + (run.timesSec[i] - run.timesSec[i - 1]) * hitSec.t;
+                            if (interpSec - lastAnyHitSec >= SECTOR_COOLDOWN_SEC) {
+                                retDone[key] = true;
+                                lastAnyHitSec = interpSec;
+                                const interpDist = run.dists[i - 1] + (run.dists[i] - run.dists[i - 1]) * hitSec.t;
+                                hits.push({
+                                    label: dstLabel,
+                                    splitSec: interpSec,
+                                    targetDistM: Math.round(interpDist),
+                                    endCoord: hitSec.coord,
+                                    frameIndex: i
+                                });
+                            }
+                        }
+                    }
+                });
             }
         }
-        return lapNo;
-    };
+    } else {
+        const lapCrossings = getLapLineCrossings(run);
+        const getLapNumberAtSec = (sec) => {
+            if (lapCrossings.length === 0) return null;
+            let lapNo = 1;
+            for (let c = 0; c < lapCrossings.length; c++) {
+                if (sec > lapCrossings[c].sec + 0.5) {
+                    lapNo = c + 2;
+                }
+            }
+            return lapNo;
+        };
+        const lastHitSecByKey = {};
 
-    const hits = [];
-    const lastHitSecByKey = {};
-    let lastTurnHitSec = -999;
-    let lastAnyHitSec = -999;
-    let seqCounter = 0;
-    const useSequentialTurnLabels = Boolean(gpxLines.turnLine);
+        for (let i = 1; i < run.coords.length; i++) {
+            activeSecKeys.forEach(key => {
+                const hit = getLineIntersection(run.coords[i - 1], run.coords[i], gpxLines.sectors[key]);
+                if (hit) {
+                    const interpSec = run.timesSec[i - 1] + (run.timesSec[i] - run.timesSec[i - 1]) * hit.t;
+                    const prevSameSec = lastHitSecByKey[key] ?? -999;
+                    if (interpSec - prevSameSec < SECTOR_COOLDOWN_SEC || interpSec - lastAnyHitSec < SECTOR_COOLDOWN_SEC) return;
 
-    for (let i = 1; i < run.coords.length; i++) {
-        if (gpxLines.turnLine) {
-            const hitTurn = getLineIntersection(run.coords[i - 1], run.coords[i], gpxLines.turnLine);
-            if (hitTurn) {
-                const interpSec = run.timesSec[i - 1] + (run.timesSec[i] - run.timesSec[i - 1]) * hitTurn.t;
-                if (interpSec - lastTurnHitSec >= SECTOR_COOLDOWN_SEC && interpSec - lastAnyHitSec >= SECTOR_COOLDOWN_SEC) {
-                    lastTurnHitSec = interpSec;
+                    lastHitSecByKey[key] = interpSec;
                     lastAnyHitSec = interpSec;
+
+                    const secNum = parseInt(key.replace(/\D/g, ''), 10);
                     const lapNo = getLapNumberAtSec(interpSec);
-                    const baseLabel = useSequentialTurnLabels ? `S${++seqCounter}` : 'TURN';
-                    const label = lapNo ? `${baseLabel}(L${lapNo})` : baseLabel;
-                    const interpDist = run.dists[i - 1] + (run.dists[i] - run.dists[i - 1]) * hitTurn.t;
+                    const label = lapNo ? `S${secNum}(L${lapNo})` : `S${secNum}`;
+                    const interpDist = run.dists[i - 1] + (run.dists[i] - run.dists[i - 1]) * hit.t;
+
                     hits.push({
                         label,
                         splitSec: interpSec,
                         targetDistM: Math.round(interpDist),
-                        endCoord: hitTurn.coord,
+                        endCoord: hit.coord,
                         frameIndex: i
                     });
                 }
-            }
+            });
         }
 
-        activeSecKeys.forEach(key => {
-            const hit = getLineIntersection(run.coords[i - 1], run.coords[i], gpxLines.sectors[key]);
-            if (hit) {
-                const interpSec = run.timesSec[i - 1] + (run.timesSec[i] - run.timesSec[i - 1]) * hit.t;
-                const prevSameSec = lastHitSecByKey[key] ?? -999;
-                if (interpSec - prevSameSec < SECTOR_COOLDOWN_SEC || interpSec - lastAnyHitSec < SECTOR_COOLDOWN_SEC) return;
-
-                lastHitSecByKey[key] = interpSec;
-                lastAnyHitSec = interpSec;
-
-                const secNum = parseInt(key.replace(/\D/g, ''), 10);
-                const lapNo = getLapNumberAtSec(interpSec);
-                const baseLabel = useSequentialTurnLabels ? `S${++seqCounter}` : `S${secNum}`;
-                const label = lapNo ? `${baseLabel}(L${lapNo})` : baseLabel;
-                const interpDist = run.dists[i - 1] + (run.dists[i] - run.dists[i - 1]) * hit.t;
-
+        if (lapCrossings.length >= 2) {
+            const finalSectorNo = Math.max(3, activeSecKeys.length + 1);
+            for (let c = 1; c < lapCrossings.length; c++) {
+                const lc = lapCrossings[c];
                 hits.push({
-                    label,
-                    secNum,
-                    splitSec: interpSec,
-                    targetDistM: Math.round(interpDist),
-                    endCoord: hit.coord,
-                    frameIndex: i
+                    label: `S${finalSectorNo}(L${c})`,
+                    splitSec: lc.sec,
+                    targetDistM: Math.round(lc.dist),
+                    endCoord: lc.coord,
+                    frameIndex: lc.frameIndex
                 });
             }
-        });
-    }
-
-    // 周回ライン通過（各周回の終わり＝S3(L1), S3(L2)...）を追加
-    if (lapCrossings.length >= 2) {
-        const finalSectorNo = Math.max(3, activeSecKeys.length + 1);
-        for (let c = 1; c < lapCrossings.length; c++) {
-            const lc = lapCrossings[c];
-            hits.push({
-                label: `S${finalSectorNo}(L${c})`,
-                splitSec: lc.sec,
-                targetDistM: Math.round(lc.dist),
-                endCoord: lc.coord,
-                frameIndex: lc.frameIndex
-            });
         }
     }
 
@@ -992,7 +1034,7 @@ function renderSectorList() {
         bestBox.innerText = "-";
         slowBox.innerText = "-";
         const emptyMsg = analysisMode === 'sector'
-            ? "任意セクター（S1〜S10 / TURN）の通過データがありません"
+            ? "任意セクター（S1〜S3 / SEC4 / SEC5〜SEC7）の通過データがありません"
             : analysisMode === 'circuit'
                 ? "周回ライン（LAP_LINE）の周回データがありません"
                 : "距離セクター設定が0m（なし）またはデータがありません";
@@ -1137,7 +1179,7 @@ function updateUI(preserveFrame = false) {
     const lineConfigs = [
         { key: 'startLine', color: '#E4002B', label: 'START' },
         { key: 'goalLine',  color: '#28a745', label: 'GOAL' },
-        { key: 'turnLine',  color: '#ff6d00', label: 'TURN' },
+        { key: 'turnLine',  color: '#ff6d00', label: 'TURN(SEC4)' },
         { key: 'lapLine',   color: '#9c27b0', label: 'S/G (LAP)' }
     ];
     lineConfigs.forEach(cfg => {
@@ -1161,12 +1203,16 @@ function updateUI(preserveFrame = false) {
         if (!line) return;
         const p1 = [line.p1[0] + latOffset, line.p1[1] + lonOffset];
         const p2 = [line.p2[0] + latOffset, line.p2[1] + lonOffset];
+        const secNum = idx + 1;
+        const labelText = gpxLines.turnLine && secNum <= 3
+            ? `S${secNum}/SEC${8 - secNum}`
+            : `S${secNum}`;
         L.polyline([p1, p2], {
             color: '#00e5ff',
             weight: 4,
             dashArray: '6, 6',
             opacity: 0.95
-        }).bindTooltip(`S${idx + 1}`, {
+        }).bindTooltip(labelText, {
             permanent: true,
             direction: 'center',
             className: 'custom-sector-label'
