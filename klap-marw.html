@@ -3,26 +3,29 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <link rel="manifest" href="/manifest.json">
+    <title>KLAP MARATHON</title>
+    <link rel="manifest" href="./manifest.json">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.7.1/dist/leaflet.css" />
-    <title>KLAP MARATHON TIMER</title>
     <style>
         :root {
-            --hrc-red: #D40024;
-            --hrc-orange: #D96B00;
-            --hrc-blue: #0077cc;
-            --bg-light: #ffffff;
-            --text-dark: #000000;
+            --hrc-red: #E4002B;
+            --hrc-blue: #003399;
+            --hrc-orange: #FF6D00;
+            --bg-light: #FFFFFF;
+            --text-dark: #111111;
         }
-        * { box-sizing: border-box; }
-        body, html {
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+        html, body {
             margin: 0;
             padding: 0;
             width: 100%;
             height: 100%;
-            background-color: var(--bg-light);
+            background: var(--bg-light);
             color: var(--text-dark);
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
             overflow: hidden;
         }
         #dashboard {
@@ -374,17 +377,19 @@ let targetCircuitLaps = 0; // 0 = 無制限
 const SECTOR_KEYS = Array.from({ length: 10 }, (_, i) => `sec${i + 1}Line`);
 let lines = { startLine: null, goalLine: null, turnLine: null, lapLine: null, sectors: {} };
 let hasAnySectorLine = false;
-let triggeredSectors = {};
+let triggeredOutboundSectors = {};
+let triggeredReturnSectors = {};
 let turnTriggered = false;
-let seqSectorCounter = 0;
 let validStartDirection = null;
 let startTriggered = false;
+let startJustActivatedThisStep = false;
 
 let lapIntervalM = 0;
 let totalDistanceM = 0;
 let nextLapDistanceM = 0;
 let watchId = null;
 const startCooldownMs = 5000;
+const goalCooldownMs = 12000;
 const lapCooldownMs = 5000;
 const sectorCooldownMs = 3000;
 
@@ -681,9 +686,9 @@ function recordCircuitLap(hitTime, targetDistM, segDistanceM) {
     syncRealSectorBaseline(hitTime, true);
     lastSectorCrossDistM = totalDistanceM;
     distanceBaseM = totalDistanceM;
-    triggeredSectors = {};
+    triggeredOutboundSectors = {};
+    triggeredReturnSectors = {};
     turnTriggered = false;
-    seqSectorCounter = 0;
     currentLapPoints = [];
     maxSpeedInLap = 0;
 }
@@ -770,6 +775,7 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
     const effNow = getEffectiveTime(rawNow);
     const safeCurTime = (lastPos && effNow <= lastPos.time) ? lastPos.time + 1 : effNow;
     const cur = { lat: currLat, lon: currLon, time: safeCurTime };
+    startJustActivatedThisStep = false;
 
     if (swState === 1) {
         if (courseMode === 'circuit') {
@@ -781,6 +787,7 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
                     if (validStartDirection === null) validStartDirection = hitStartGate.dir;
                     if (hitStartGate.dir === validStartDirection) {
                         startTriggered = true;
+                        startJustActivatedThisStep = true;
                         startLineCrossTime = hitStartGate.time;
                         syncRealSectorBaseline(hitStartGate.time, true);
                         currentLapStartTime = hitStartGate.time;
@@ -842,16 +849,15 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
                 }
             }
 
-            // セクター通過判定（S1, S2...）
             if (lastPos && canAccumulate && hasAnySectorLine) {
                 SECTOR_KEYS.forEach((key, idx) => {
                     const sLine = lines.sectors[key];
-                    if (sLine && !triggeredSectors[key]) {
+                    if (sLine && !triggeredOutboundSectors[key]) {
                         const hitSec = getIntersection(lastPos, cur, sLine);
                         const sinceStartOk = (hitSec && (hitSec.time - (startLineCrossTime || startTime) > sectorCooldownMs));
                         const sinceLastSecOk = (hitSec && (hitSec.time - lastSectorCrossTime > sectorCooldownMs));
                         if (sinceStartOk && sinceLastSecOk) {
-                            triggeredSectors[key] = true;
+                            triggeredOutboundSectors[key] = true;
                             const secSegDist = Math.max(0, Math.round(totalDistanceM - lastSectorCrossDistM));
                             const secLabel = `S${idx + 1}(L${circuitLapCounter + 1})`;
                             recordCustomSectorLap(hitSec.time, Math.round(totalDistanceM), secSegDist, secLabel);
@@ -860,7 +866,6 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
                 });
             }
 
-            // 周回ライン通過判定：S3(L1/L2) と L1/L2 を確定し、規定周回で終了
             const finishOrLapLine = circuitGateLine || lines.goalLine;
             if (lastPos && finishOrLapLine) {
                 const hitLap = getIntersection(lastPos, cur, finishOrLapLine);
@@ -869,6 +874,7 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
                         if (hitLap.time - startTime > startCooldownMs) {
                             validStartDirection = hitLap.dir;
                             startTriggered = true;
+                            startJustActivatedThisStep = true;
                             startLineCrossTime = hitLap.time;
                             syncRealSectorBaseline(hitLap.time, true);
                             currentLapStartTime = hitLap.time;
@@ -878,11 +884,11 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
                             totalDistanceM = 0;
                             distanceBaseM = 0;
                             nextLapDistanceM = lapIntervalM > 0 ? lapIntervalM : 0;
-                            triggeredSectors = {};
+                            triggeredOutboundSectors = {};
+                            triggeredReturnSectors = {};
                             turnTriggered = false;
-                            seqSectorCounter = 0;
                         }
-                    } else if (hitLap.dir === validStartDirection && (hitLap.time - lastLapCrossTime > lapCooldownMs)) {
+                    } else if (!startJustActivatedThisStep && hitLap.dir === validStartDirection && (hitLap.time - lastLapCrossTime > lapCooldownMs)) {
                         const extraDistM = calcDistanceMeters(lastPos.lat, lastPos.lon, hitLap.lat, hitLap.lon);
                         if (extraDistM > 0.1 && extraDistM < 200) {
                             totalDistanceM += extraDistM;
@@ -912,12 +918,14 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
                 }
             }
         } else {
+            // マラソン／折り返しモード
             if (lines.startLine && lastPos && !startTriggered) {
                 const hitStart = getIntersection(lastPos, cur, lines.startLine);
                 if (hitStart && (hitStart.time - startTime > startCooldownMs)) {
                     if (validStartDirection === null) validStartDirection = hitStart.dir;
                     if (hitStart.dir === validStartDirection) {
                         startTriggered = true;
+                        startJustActivatedThisStep = true;
                         startLineCrossTime = hitStart.time;
                         syncRealSectorBaseline(hitStart.time, true);
                         currentLapStartTime = hitStart.time;
@@ -981,7 +989,26 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
                 }
             }
 
-            if (lastPos && canAccumulate) {
+            if (lastPos && canAccumulate && !startJustActivatedThisStep) {
+                // 1) 往路セクター：S1, S2, S3（折り返し前）
+                if (!turnTriggered && hasAnySectorLine) {
+                    [1, 2, 3].forEach(secNum => {
+                        const key = `sec${secNum}Line`;
+                        const sLine = lines.sectors[key];
+                        if (sLine && !triggeredOutboundSectors[key]) {
+                            const hitSec = getIntersection(lastPos, cur, sLine);
+                            const sinceStartOk = (hitSec && (hitSec.time - (startLineCrossTime || startTime) > sectorCooldownMs));
+                            const sinceLastSecOk = (hitSec && (hitSec.time - lastSectorCrossTime > sectorCooldownMs));
+                            if (sinceStartOk && sinceLastSecOk) {
+                                triggeredOutboundSectors[key] = true;
+                                const secSegDist = Math.max(0, Math.round(totalDistanceM - lastSectorCrossDistM));
+                                recordCustomSectorLap(hitSec.time, Math.round(totalDistanceM), secSegDist, `S${secNum}`);
+                            }
+                        }
+                    });
+                }
+
+                // 2) 折り返しライン（TURN）→ SEC4 として記録
                 if (lines.turnLine && !turnTriggered) {
                     const hitTurn = getIntersection(lastPos, cur, lines.turnLine);
                     const sinceStartOk = (hitTurn && (hitTurn.time - (startLineCrossTime || startTime) > sectorCooldownMs));
@@ -989,32 +1016,39 @@ function handlePositionUpdate(currLat, currLon, rawNow, acc = 0, rawSpeedMps = n
                     if (sinceStartOk && sinceLastSecOk) {
                         turnTriggered = true;
                         const turnSegDist = Math.max(0, Math.round(totalDistanceM - lastSectorCrossDistM));
-                        const labelName = lines.turnLine ? `S${++seqSectorCounter}` : 'TURN';
-                        recordCustomSectorLap(hitTurn.time, Math.round(totalDistanceM), turnSegDist, labelName);
+                        recordCustomSectorLap(hitTurn.time, Math.round(totalDistanceM), turnSegDist, 'SEC4');
                     }
                 }
 
-                if (hasAnySectorLine) {
-                    SECTOR_KEYS.forEach((key, idx) => {
+                // 3) 復路セクター（折り返し後）：S3 -> SEC5、S2 -> SEC6、S1 -> SEC7
+                if (turnTriggered && hasAnySectorLine) {
+                    const returnMap = [
+                        { srcNum: 3, dstLabel: 'SEC5' },
+                        { srcNum: 2, dstLabel: 'SEC6' },
+                        { srcNum: 1, dstLabel: 'SEC7' }
+                    ];
+                    returnMap.forEach(({ srcNum, dstLabel }) => {
+                        const key = `sec${srcNum}Line`;
                         const sLine = lines.sectors[key];
-                        if (sLine && !triggeredSectors[key]) {
+                        if (sLine && !triggeredReturnSectors[key]) {
                             const hitSec = getIntersection(lastPos, cur, sLine);
-                            const sinceStartOk = (hitSec && (hitSec.time - (startLineCrossTime || startTime) > sectorCooldownMs));
                             const sinceLastSecOk = (hitSec && (hitSec.time - lastSectorCrossTime > sectorCooldownMs));
-                            if (sinceStartOk && sinceLastSecOk) {
-                                triggeredSectors[key] = true;
+                            if (sinceLastSecOk) {
+                                triggeredReturnSectors[key] = true;
                                 const secSegDist = Math.max(0, Math.round(totalDistanceM - lastSectorCrossDistM));
-                                const labelName = lines.turnLine ? `S${++seqSectorCounter}` : `S${idx + 1}`;
-                                recordCustomSectorLap(hitSec.time, Math.round(totalDistanceM), secSegDist, labelName);
+                                recordCustomSectorLap(hitSec.time, Math.round(totalDistanceM), secSegDist, dstLabel);
                             }
                         }
                     });
                 }
             }
 
-            if (lines.goalLine && lastPos && canAccumulate) {
+            // 4) ゴールライン判定（スタート通過直後やクールダウン中は除外）
+            if (lines.goalLine && lastPos && canAccumulate && !startJustActivatedThisStep) {
                 const hitGoal = getIntersection(lastPos, cur, lines.goalLine);
-                if (hitGoal) {
+                const anchorTime = startLineCrossTime || startTime;
+                const canGoalByTurn = !lines.turnLine || turnTriggered;
+                if (hitGoal && canGoalByTurn && (hitGoal.time - anchorTime > goalCooldownMs) && (hitGoal.time - lastSectorCrossTime > sectorCooldownMs)) {
                     const segDist = Math.max(0, Math.round(totalDistanceM - lastSectorCrossDistM));
                     recordCustomSectorLap(hitGoal.time, Math.round(totalDistanceM), segDist, 'GOAL');
                     swState = 2;
@@ -1186,9 +1220,9 @@ document.getElementById('startBtn').onclick = function() {
         lastDistanceLapTime = startTime;
         lastSectorCrossTime = startTime;
         lastSectorCrossDistM = 0;
-        triggeredSectors = {};
+        triggeredOutboundSectors = {};
+        triggeredReturnSectors = {};
         turnTriggered = false;
-        seqSectorCounter = 0;
         lapRecords = [];
         distLapCounter = 0;
         circuitLapCounter = 0;
@@ -1200,6 +1234,7 @@ document.getElementById('startBtn').onclick = function() {
         lastAltitudeM = null;
         validStartDirection = null;
         startTriggered = noStartGate;
+        startJustActivatedThisStep = false;
         lastPos = null;
 
         trackLatLngs = [];
@@ -1391,19 +1426,8 @@ function loadAllCourseLines() {
         lines.sectors[key] = readStoredLine(key);
     });
 
-    if (lines.turnLine) {
-        if (!lines.goalLine && lines.startLine) {
-            lines.goalLine = cloneLine(lines.startLine);
-        }
-        const forwardIndices = [1, 2, 3, 4].filter(n => Boolean(lines.sectors[`sec${n}Line`]));
-        const reversed = [...forwardIndices].reverse();
-        reversed.forEach((srcNum, idx) => {
-            const dstNum = 5 + idx;
-            const dstKey = `sec${dstNum}Line`;
-            if (dstNum <= 10 && !lines.sectors[dstKey]) {
-                lines.sectors[dstKey] = cloneLine(lines.sectors[`sec${srcNum}Line`]);
-            }
-        });
+    if (lines.turnLine && !lines.goalLine && lines.startLine) {
+        lines.goalLine = cloneLine(lines.startLine);
     }
 
     hasAnySectorLine = SECTOR_KEYS.some(key => Boolean(lines.sectors[key]));
