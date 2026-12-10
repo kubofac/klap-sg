@@ -1,70 +1,58 @@
-const CACHE_NAME = 'KLAP-SG-v1.6';
-const urlsToCache = [
+const CACHE_NAME = 'KLAP-SG-v1.7';
+
+// 自オリジンで確実に存在する静的ファイルのみを指定
+// ※存在しないパスや外部CDNを入れると cache.addAll() 全体が失敗する原因になります
+const URLS_TO_CACHE = [
   '/',
   '/index.html',
   '/klap-mar.html',
-'/klap-marw.html',
+  '/klap-marw.html',
   '/analyzer.html',
   '/manifest.json',
-  '/service-worker.js',
   '/192.png',
-  '/512.png',
-  // 画像やJavaScriptファイルなど、アプリを構成するすべての静的ファイルをここに追加
-
-  // その他のCSSやJSファイルなど
-
-'https://unpkg.com/leaflet@1.7.1/dist/leaflet.js',
-  'https://unpkg.com/leaflet@1.7.1/dist/leaflet.css',
-  'https://cdn.jsdelivr.net/npm/chart.js'
-
-
-
-  
+  '/512.png'
 ];
 
-// インストールイベント: キャッシュにファイルを保存
+// インストール時：主要ファイルをプリキャッシュ
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => {
-        console.log('Opened cache');
-        return cache.addAll(urlsToCache);
-      })
+      .then((cache) => cache.addAll(URLS_TO_CACHE))
   );
 });
 
-// フェッチイベント: キャッシュからリソースを返す
+// フェッチ時：同一オリジンのGETリクエストを中心にキャッシュ優先で応答
 self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') {
+    return;
+  }
+
+  const requestUrl = new URL(event.request.url);
+
+  // 外部CDNなどの別オリジンはそのままネットワークへ流す
+  if (requestUrl.origin !== self.location.origin) {
+    return;
+  }
+
   event.respondWith(
     caches.match(event.request)
-      .then((response) => {
-        // キャッシュにリソースがあればそれを返す
-        if (response) {
-          return response;
+      .then((cachedResponse) => {
+        if (cachedResponse) {
+          return cachedResponse;
         }
-        // なければネットワークから取得する
         return fetch(event.request);
       })
   );
 });
 
-// アクティベートイベント: 古いキャッシュを削除
+// アクティベート時：現行バージョン以外の古いキャッシュを削除
 self.addEventListener('activate', (event) => {
-  const cacheWhitelist = [CACHE_NAME];
   event.waitUntil(
-    caches.keys().then((cacheNames) => {
-      return Promise.all(
-        cacheNames.map((cacheName) => {
-          if (cacheWhitelist.indexOf(cacheName) === -1) {
-            return caches.delete(cacheName);
-          }
-        })
-      );
-    })
+    caches.keys()
+      .then((cacheNames) => Promise.all(
+        cacheNames
+          .filter((cacheName) => cacheName !== CACHE_NAME)
+          .map((cacheName) => caches.delete(cacheName))
+      ))
   );
-
 });
-
-
-
-
