@@ -265,7 +265,7 @@ function ensureAuthOrLock() {
     return false;
 }
 
-const SECTOR_KEYS = Array.from({ length: 10 }, (_, i) => `sec${i + 1}Line`);
+const SECTOR_KEYS = Array.from({ length: 12 }, (_, i) => `sec${i + 1}Line`);
 const CUSTOM_COURSE_STORAGE_KEY = 'customMarathonList';
 
 let map = null;
@@ -277,6 +277,7 @@ let activeLinePolyline = null;
 let p1EditMarker = null;
 let p2EditMarker = null;
 let isDraggingEndpoint = false;
+let autoSectorMeta = {}; // dstNum -> { srcNum, label }
 
 function toggleDetailPanel(forceOpen = null) {
     const panel = document.getElementById('detailPanel');
@@ -342,13 +343,27 @@ function saveLineToStorage(key, line) {
     localStorage.setItem(key + 'P2Lon', line.p2.lon);
 }
 
+function clearPreviousAutoReturnSectors() {
+    Object.keys(autoSectorMeta).forEach(dstNumStr => {
+        const dstNum = parseInt(dstNumStr, 10);
+        const key = `sec${dstNum}Line`;
+        if (dstNum >= 3) {
+            lines.sectors[key] = null;
+        }
+    });
+    autoSectorMeta = {};
+}
+
 function applyTurnReturnRules(showNotice = false) {
     const hintEl = document.getElementById('turnAutoHint');
     if (!lines.turnLine || !lines.turnLine.p1 || !lines.turnLine.p2) {
+        clearPreviousAutoReturnSectors();
         hintEl.textContent = '折り返し未設定';
         hintEl.classList.remove('ok');
         return;
     }
+
+    clearPreviousAutoReturnSectors();
 
     let copiedCount = 0;
     let goalSet = false;
@@ -358,29 +373,36 @@ function applyTurnReturnRules(showNotice = false) {
         goalSet = true;
     }
 
-    const forwardIndices = [1, 2, 3, 4].filter(n => {
+    const forwardIndices = [1, 2, 3, 4, 5].filter(n => {
         const s = lines.sectors[`sec${n}Line`];
         return Boolean(s && s.p1 && s.p2);
     });
+
     const reversed = [...forwardIndices].reverse();
+    const baseDstNum = forwardIndices.length + 2;
+    const mappedPairs = [];
+
     reversed.forEach((srcNum, idx) => {
-        const dstNum = 5 + idx;
+        const dstNum = baseDstNum + idx;
         const dstKey = `sec${dstNum}Line`;
         const dst = lines.sectors[dstKey];
-        if (dstNum <= 10 && (!dst || !dst.p1 || !dst.p2)) {
+        if (dstNum <= 12 && (!dst || !dst.p1 || !dst.p2)) {
             lines.sectors[dstKey] = cloneLine(lines.sectors[`sec${srcNum}Line`]);
+            autoSectorMeta[dstNum] = { srcNum, label: `S${dstNum}(←S${srcNum})` };
+            mappedPairs.push(`S${srcNum}→S${dstNum}`);
             copiedCount++;
         }
     });
 
-    hintEl.textContent = `折り返しON (復路S5-S8逆順連携${copiedCount > 0 ? ': +' + copiedCount : ''})`;
+    const mapSummary = mappedPairs.length > 0 ? ` [${mappedPairs.join(', ')}]` : '';
+    hintEl.textContent = `折り返しON${mapSummary}`;
     hintEl.classList.add('ok');
 
     if (showNotice && (goalSet || copiedCount > 0)) {
         const parts = [];
         if (goalSet) parts.push('GOAL=START自動設定');
-        if (copiedCount > 0) parts.push(`S1〜S4をS5〜S8へ逆順コピー(${copiedCount}本)`);
-        document.getElementById('drawGuide').textContent = `折り返し適用: ${parts.join(' / ')}`;
+        if (copiedCount > 0) parts.push(`復路自動設定: ${mappedPairs.join(' / ')}`);
+        document.getElementById('drawGuide').textContent = `折り返し適用: ${parts.join(' | ')}`;
     }
 }
 
@@ -566,7 +588,12 @@ function redrawLines() {
     drawOtherLine('lapLine', lines.lapLine, getLineColor('lapLine'), 'LAP');
 
     SECTOR_KEYS.forEach((key, idx) => {
-        drawOtherLine(key, lines.sectors[key], getLineColor(key), `S${idx + 1}`, '5, 5');
+        const secNum = idx + 1;
+        const meta = autoSectorMeta[secNum];
+        const tooltipLabel = meta ? `S${secNum} (自動←S${meta.srcNum})` : `S${secNum}`;
+        const dash = meta ? '3, 6' : '5, 5';
+        const color = meta ? '#0077cc' : getLineColor(key);
+        drawOtherLine(key, lines.sectors[key], color, tooltipLabel, dash);
     });
 
     const activeLine = getLineByKey(activeKey);
@@ -606,10 +633,10 @@ function syncCourseModeUI() {
 function initSelectorOptions() {
     const sel = document.getElementById('sectorNumSelect');
     sel.innerHTML = '';
-    for (let i = 1; i <= 10; i++) {
+    for (let i = 1; i <= 12; i++) {
         const opt = document.createElement('option');
         opt.value = String(i);
-        opt.textContent = `S${i}`;
+        opt.textContent = i <= 5 ? `S${i} (往路)` : `S${i} (復路/自動)`;
         sel.appendChild(opt);
     }
 }
