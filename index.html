@@ -590,7 +590,7 @@ function redrawLines() {
     SECTOR_KEYS.forEach((key, idx) => {
         const secNum = idx + 1;
         const meta = autoSectorMeta[secNum];
-        const tooltipLabel = meta ? `S${secNum} (自動←S${meta.srcNum})` : `S${secNum}`;
+        const tooltipLabel = `S${secNum}`;
         const dash = meta ? '3, 6' : '5, 5';
         const color = meta ? '#0077cc' : getLineColor(key);
         drawOtherLine(key, lines.sectors[key], color, tooltipLabel, dash);
@@ -636,7 +636,7 @@ function initSelectorOptions() {
     for (let i = 1; i <= 12; i++) {
         const opt = document.createElement('option');
         opt.value = String(i);
-        opt.textContent = i <= 5 ? `S${i} (往路)` : `S${i} (復路/自動)`;
+        opt.textContent = `S${i}`;
         sel.appendChild(opt);
     }
 }
