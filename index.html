@@ -213,7 +213,22 @@
 <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
 <script>
 'use strict';
+async function lockPortrait() {
+  if (screen.orientation && screen.orientation.lock) {
+    try {
+      await screen.orientation.lock('portrait');
+    } catch (e) {
+      console.log('Orientation lock skipped:', e);
+    }
+  }
+}
 
+window.addEventListener('load', lockPortrait);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    lockPortrait();
+  }
+});
 const AUTH_KEY = 'klap_auth_v1';
 const AUTH_TOKEN = "a2xhcDIwMjY=";
 let appInitialized = false;
