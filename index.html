@@ -229,9 +229,31 @@ document.addEventListener('visibilitychange', () => {
     lockPortrait();
   }
 });
+
 const AUTH_KEY = 'klap_auth_v1';
-const AUTH_TOKEN = "a2xhcDIwMjY=";
+const AUTH_TOKEN = 'authenticated';
+// SHA-256設定
+const EXPECTED_PASS_HASH = '217e266cd1a900355dfcf875445b88f8193d0102f12571a0209d8aba0b439401';
 let appInitialized = false;
+
+async function sha256Hex(text) {
+    if (!window.crypto || !window.crypto.subtle) {
+        throw new Error('Web Crypto API is unavailable in this context.');
+    }
+    const encoded = new TextEncoder().encode(text);
+    const digest = await window.crypto.subtle.digest('SHA-256', encoded);
+    return Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+}
+
+async function isPasswordMatch(rawPass) {
+    if (typeof rawPass !== 'string') return false;
+    const trimmed = rawPass.trim();
+    if (!trimmed) return false;
+    const inputHash = await sha256Hex(trimmed);
+    return inputHash === EXPECTED_PASS_HASH.toLowerCase();
+}
 
 function isAuthenticated() {
     return localStorage.getItem(AUTH_KEY) === AUTH_TOKEN;
@@ -253,31 +275,45 @@ function hideAuthLock() {
     document.getElementById('authErrorMsg').textContent = '';
 }
 
-function verifyPasswordInput() {
+async function verifyPasswordInput() {
     const inputEl = document.getElementById('authPassInput');
-    const pass = (inputEl ? inputEl.value : '').trim();
-    if (pass === "klap2026") {
-        localStorage.setItem(AUTH_KEY, AUTH_TOKEN);
-        hideAuthLock();
-        initializeAppOnce();
-    } else {
-        showAuthLock("パスワードが異なります。再入力してください。");
+    const pass = inputEl ? inputEl.value : '';
+    try {
+        if (await isPasswordMatch(pass)) {
+            localStorage.setItem(AUTH_KEY, AUTH_TOKEN);
+            if (inputEl) inputEl.value = '';
+            hideAuthLock();
+            initializeAppOnce();
+        } else {
+            showAuthLock('パスワードが異なります。再入力してください。');
+        }
+    } catch (e) {
+        showAuthLock('ハッシュ検証に失敗しました（HTTPSまたはlocalhost環境を確認してください）。');
     }
 }
 
-function ensureAuthOrLock() {
+async function ensureAuthOrLock() {
     if (isAuthenticated()) {
         hideAuthLock();
         return true;
     }
-    const pass = prompt("KLAP パスワードを入力してください:");
-    if (pass === "klap2026") {
-        localStorage.setItem(AUTH_KEY, AUTH_TOKEN);
-        hideAuthLock();
-        return true;
+    const pass = prompt('KLAP パスワードを入力してください:');
+    if (pass === null) {
+        showAuthLock('パスワード認証が必要です。');
+        return false;
     }
-    showAuthLock("パスワードが異なります。正しいパスワードを入力してください。");
-    return false;
+    try {
+        if (await isPasswordMatch(pass)) {
+            localStorage.setItem(AUTH_KEY, AUTH_TOKEN);
+            hideAuthLock();
+            return true;
+        }
+        showAuthLock('パスワードが異なります。正しいパスワードを入力してください。');
+        return false;
+    } catch (e) {
+        showAuthLock('ハッシュ検証に失敗しました（HTTPSまたはlocalhost環境を確認してください）。');
+        return false;
+    }
 }
 
 const SECTOR_KEYS = Array.from({ length: 12 }, (_, i) => `sec${i + 1}Line`);
@@ -969,13 +1005,13 @@ function initializeAppOnce() {
     toggleDetailPanel(false);
 }
 
-window.onload = () => {
+window.onload = async () => {
     document.getElementById('authSubmitBtn').onclick = verifyPasswordInput;
     document.getElementById('authPassInput').addEventListener('keydown', (e) => {
         if (e.key === 'Enter') verifyPasswordInput();
     });
 
-    if (ensureAuthOrLock()) {
+    if (await ensureAuthOrLock()) {
         initializeAppOnce();
     }
 };
