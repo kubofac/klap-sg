@@ -51,20 +51,20 @@
             left: 10px;
             z-index: 1000;
             display: grid;
-            grid-template-columns: repeat(3, 35px);
-            grid-template-rows: repeat(2, 35px);
+            grid-template-columns: repeat(3, 32px);
+            grid-template-rows: repeat(2, 32px);
             gap: 2px;
             padding-top: env(safe-area-inset-top);
         }
 
         .adj-btn {
-            width: 35px;
-            height: 35px;
-            background: rgba(0,0,0,0.6);
+            width: 32px;
+            height: 32px;
+            background: rgba(0,0,0,0.65);
             color: #fff;
             border: 1px solid rgba(255,255,255,0.5);
             border-radius: 4px;
-            font-size: 14px;
+            font-size: 13px;
             cursor: pointer;
         }
 
@@ -73,25 +73,45 @@
             color: var(--hrc-yellow);
             border: 1px solid var(--hrc-yellow);
             border-radius: 3px;
-            padding: 1px 4px;
-            font-size: 10px;
+            padding: 0px 3px;
+            font-size: 9px;
+            line-height: 1.2;
             font-weight: normal;
             box-shadow: none;
+            white-space: nowrap;
         }
         .custom-sector-label {
             background: rgba(0, 20, 28, 0.9);
             color: var(--hrc-cyan);
             border: 1px solid var(--hrc-cyan);
             border-radius: 3px;
-            padding: 1px 4px;
-            font-size: 10px;
+            padding: 0px 3px;
+            font-size: 9px;
+            line-height: 1.2;
             font-weight: normal;
             box-shadow: none;
+            white-space: nowrap;
         }
         .leaflet-tooltip.sector-pin-label::before,
         .leaflet-tooltip.custom-sector-label::before { display: none; }
 
-        #lap-list-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.98); z-index: 10000; flex-direction: column; padding: 15px; box-sizing: border-box; }
+        #lap-list-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.98);
+            z-index: 10000;
+            flex-direction: column;
+            padding: 12px;
+            padding-top: calc(12px + env(safe-area-inset-top));
+            padding-bottom: calc(12px + env(safe-area-inset-bottom));
+            box-sizing: border-box;
+            overflow-y: auto;
+            touch-action: pan-y;
+        }
         .mode-tabs {
             display: flex;
             gap: 6px;
@@ -161,8 +181,20 @@
         .summary-card.best-card { border-color: var(--hrc-red); }
         .summary-card.slow-card { border-color: var(--hrc-blue); }
 
-        #lap-list-content { flex: 1; overflow-y: auto; border-top: 1px solid #333; }
-        .lap-row { display: grid; grid-template-columns: 76px 66px 76px 76px 72px 46px 72px 76px; gap: 4px; padding: 10px 4px; border-bottom: 1px solid #222; cursor: pointer; text-align: center; font-size: 11px; color: #fff; font-weight: normal; align-items: center; }
+        #lap-list-content { flex: 1; overflow-y: auto; border-top: 1px solid #333; -webkit-overflow-scrolling: touch; }
+        .lap-row {
+            display: grid;
+            grid-template-columns: 76px 66px 76px 76px 72px 46px 72px 76px;
+            gap: 4px;
+            padding: 10px 4px;
+            border-bottom: 1px solid #222;
+            cursor: pointer;
+            text-align: center;
+            font-size: 11px;
+            color: #fff;
+            font-weight: normal;
+            align-items: center;
+        }
         .list-header { font-weight: bold; color: #aaa; background: #161616; cursor: default; position: sticky; top: 0; z-index: 2; }
         .lap-row.row-best { background: rgba(255, 68, 68, 0.14); }
         .lap-row.row-slow { background: rgba(51, 204, 255, 0.14); }
@@ -171,9 +203,37 @@
         .lap-slow { color: var(--hrc-blue) !important; font-weight: normal; }
         .stat-best { background: var(--hrc-orange); color: #000 !important; font-weight: normal; border-radius: 2px; }
 
+        /* 縦画面・狭幅時の LAP LIST レイアウト */
+        @media (orientation: portrait), (max-width: 640px) {
+            .sector-summary-bar {
+                grid-template-columns: 1fr;
+            }
+            .lap-row.list-header {
+                display: none;
+            }
+            .lap-row {
+                grid-template-columns: repeat(4, 1fr);
+                gap: 6px 4px;
+                padding: 10px 6px;
+                text-align: left;
+                font-size: 11px;
+            }
+            .lap-row > span {
+                display: flex;
+                flex-direction: column;
+                gap: 2px;
+            }
+            .lap-row > span::before {
+                content: attr(data-label);
+                font-size: 9px;
+                color: #888;
+                font-weight: normal;
+            }
+        }
+
         #controls { position: fixed; bottom: 0; left: 0; width: 100%; height: 105px; background: #111; z-index: 999; padding: 5px; box-sizing: border-box; touch-action: manipulation; }
         .ctrl-row { display: flex; align-items: center; gap: 5px; height: 45px; overflow-x: auto; touch-action: manipulation; }
-        .mini-btn { background: #444; color: white; border: none; padding: 0 12px; border-radius: 4px; font-size: 11px; height: 35px; cursor: pointer; font-weight: bold; flex-shrink: 0; touch-action: manipulation; }
+        .mini-btn { background: #444; color: white; border: none; padding: 0 10px; border-radius: 4px; font-size: 11px; height: 35px; cursor: pointer; font-weight: bold; flex-shrink: 0; touch-action: manipulation; }
         #seek-bar {
             width: 100%;
             height: 44px;
@@ -216,6 +276,7 @@
         <button class="mini-btn" type="button" id="playBtn" style="background:var(--hrc-red)">PLAY</button>
         <button class="mini-btn" type="button" id="fileBtn">OPEN GPX</button>
         <button class="mini-btn" type="button" id="openListBtn" style="background:var(--hrc-blue)">LAP LIST</button>
+        <button class="mini-btn" type="button" id="pinLblBtn" style="background:#263238; border:1px solid var(--hrc-cyan); color:var(--hrc-cyan);">PIN LBL:ON</button>
         <button class="mini-btn" type="button" id="btnSetA" style="background:var(--hrc-yellow); color:#000">SET A</button>
         <button class="mini-btn" type="button" id="btnSetB" style="background:var(--hrc-yellow); color:#000">SET B</button>
         <button class="mini-btn" type="button" onclick="location.reload()">RESET</button>
@@ -254,22 +315,52 @@
 
 <script>
 'use strict';
-    async function lockLandscape() {
-  if (screen.orientation && screen.orientation.lock) {
-    try {
-      await screen.orientation.lock('landscape');
-    } catch (e) {
-      console.log('Orientation lock skipped:', e);
+let isLapListOpen = false;
+let showPinLabels = true;
+
+async function lockLandscape() {
+    if (isLapListOpen) return;
+    if (screen.orientation && screen.orientation.lock) {
+        try {
+            await screen.orientation.lock('landscape');
+        } catch (e) {
+            console.log('Orientation lock skipped:', e);
+        }
     }
-  }
+}
+
+async function allowPortraitForLapList() {
+    if (screen.orientation && screen.orientation.unlock) {
+        try {
+            screen.orientation.unlock();
+        } catch (e) {
+            console.log('Orientation unlock skipped:', e);
+        }
+    }
+}
+
+function showLapListOverlay() {
+    isLapListOpen = true;
+    allowPortraitForLapList();
+    updateModeTabs();
+    renderSectorList();
+    document.getElementById('lap-list-overlay').style.display = 'flex';
+}
+
+function closeLapList() {
+    isLapListOpen = false;
+    document.getElementById('lap-list-overlay').style.display = 'none';
+    lockLandscape();
+    updateFrame();
 }
 
 window.addEventListener('load', lockLandscape);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') {
-    lockLandscape();
-  }
+    if (document.visibilityState === 'visible' && !isLapListOpen) {
+        lockLandscape();
+    }
 });
+
 let map, markerP, mainChart, fullRunData = null;
 let distanceSectors = [];
 let customSectors = [];
@@ -315,6 +406,13 @@ window.onload = () => {
 
     markerP = L.circleMarker([0, 0], { color: '#33ccff', fillColor: '#000', radius: 7, fillOpacity: 1, weight: 3 }).addTo(map);
     makeDraggable(document.getElementById('data-dashboard'), document.getElementById('dash-handle'));
+
+    const pinLblBtn = document.getElementById('pinLblBtn');
+    pinLblBtn.onclick = () => {
+        showPinLabels = !showPinLabels;
+        pinLblBtn.innerText = showPinLabels ? 'PIN LBL:ON' : 'PIN LBL:OFF';
+        updateUI(true);
+    };
 
     const seekBar = document.getElementById('seek-bar');
     const onSeekEvent = (e) => {
@@ -405,10 +503,8 @@ document.getElementById('fileInput').onchange = e => {
         } else {
             analysisMode = 'dist';
         }
-        updateModeTabs();
-        renderSectorList();
         updateUI(false);
-        document.getElementById('lap-list-overlay').style.display = 'flex';
+        showLapListOverlay();
     };
     reader.readAsText(file);
 };
@@ -1097,16 +1193,17 @@ function renderSectorList() {
         const row = document.createElement('div');
         row.className = `lap-row ${isBest ? 'row-best' : ''} ${isSlow ? 'row-slow' : ''}`;
         const labelStyle = analysisMode === 'sector' ? 'color:var(--hrc-cyan);' : '';
+        const durCls = isBest ? 'lap-best' : isSlow ? 'lap-slow' : '';
 
         row.innerHTML = `
-            <span style="${labelStyle}">${sec.label}</span>
-            <span>${sec.targetDistM}m</span>
-            <span>${formatLapTime(sec.splitSec)}</span>
-            <span class="${isBest ? 'lap-best' : isSlow ? 'lap-slow' : ''}">${formatLapTime(sec.durationSec)}</span>
-            <span class="${isBest ? 'lap-best' : isSlow ? 'lap-slow' : ''}">${formatPace(sec.paceSecPerKm)}</span>
-            <span class="${sec.maxSpeed >= globalMaxS && sec.maxSpeed > 0 ? 'stat-best' : ''}">${Math.round(sec.maxSpeed)}</span>
-            <span>${Math.round(sec.minEle)}-${Math.round(sec.maxEle)}m</span>
-            <span style="color:var(--hrc-yellow);">${formatLapTime(sec.toGoalSec)}</span>
+            <span data-label="SEC" style="${labelStyle}">${sec.label}</span>
+            <span data-label="DIST">${sec.targetDistM}m</span>
+            <span data-label="SPLIT">${formatLapTime(sec.splitSec)}</span>
+            <span data-label="TIME" class="${durCls}">${formatLapTime(sec.durationSec)}</span>
+            <span data-label="PACE" class="${durCls}">${formatPace(sec.paceSecPerKm)}</span>
+            <span data-label="MAX" class="${sec.maxSpeed >= globalMaxS && sec.maxSpeed > 0 ? 'stat-best' : ''}">${Math.round(sec.maxSpeed)}</span>
+            <span data-label="ELEV">${Math.round(sec.minEle)}-${Math.round(sec.maxEle)}m</span>
+            <span data-label="TO GOAL" style="color:var(--hrc-yellow);">${formatLapTime(sec.toGoalSec)}</span>
         `;
 
         row.onclick = () => {
@@ -1114,17 +1211,17 @@ function renderSectorList() {
             document.getElementById('playBtn').innerText = "PLAY";
             currentFrame = sec.frameIndex;
             document.getElementById('seek-bar').value = String(currentFrame);
-            document.getElementById('lap-list-overlay').style.display = 'none';
-            updateFrame();
+            closeLapList();
         };
 
         c.appendChild(row);
     });
 }
 
-function closeLapList() {
-    document.getElementById('lap-list-overlay').style.display = 'none';
-    updateFrame();
+function getLineSignature(line) {
+    if (!line) return '';
+    const r = v => Number(v).toFixed(6);
+    return `${r(line.p1[0])},${r(line.p1[1])}_${r(line.p2[0])},${r(line.p2[1])}`;
 }
 
 function updateUI(preserveFrame = false) {
@@ -1172,29 +1269,38 @@ function updateUI(preserveFrame = false) {
         }).addTo(g);
     }
 
+    // 通過ピン（任意セクターモードかつ PIN LBL:ON のときのみ表示して文字重なりを抑制）
     const activeList = getActiveSectorList();
-    activeList.forEach((sec) => {
-        if (!sec.endCoord) return;
-        const latlng = [sec.endCoord[0] + latOffset, sec.endCoord[1] + lonOffset];
-        const isCustom = (analysisMode === 'sector');
-        const pin = L.circleMarker(latlng, {
-            radius: 5,
-            color: '#000',
-            weight: 1.5,
-            fillColor: isCustom ? '#00e5ff' : '#ffff00',
-            fillOpacity: 0.95
+    if (showPinLabels && analysisMode === 'sector') {
+        const seenPinKeys = new Set();
+        activeList.forEach((sec) => {
+            if (!sec.endCoord) return;
+            const pinKey = `${sec.endCoord[0].toFixed(5)},${sec.endCoord[1].toFixed(5)}`;
+            if (seenPinKeys.has(pinKey)) return;
+            seenPinKeys.add(pinKey);
+
+            const latlng = [sec.endCoord[0] + latOffset, sec.endCoord[1] + lonOffset];
+            const pin = L.circleMarker(latlng, {
+                radius: 4,
+                color: '#000',
+                weight: 1.5,
+                fillColor: '#00e5ff',
+                fillOpacity: 0.95
+            });
+            pin.bindTooltip(`${sec.label}(${sec.targetDistM}m)`, {
+                permanent: true,
+                direction: 'top',
+                offset: [0, -8],
+                className: 'custom-sector-label'
+            });
+            pin.addTo(g);
         });
-        pin.bindTooltip(`${sec.label} (${sec.targetDistM}m)`, {
-            permanent: true,
-            direction: 'top',
-            offset: [0, -4],
-            className: isCustom ? 'custom-sector-label' : 'sector-pin-label'
-        });
-        pin.addTo(g);
-    });
+    }
 
     const outboundNums = [1, 2, 3, 4, 5].filter(n => Boolean(gpxLines.sectors[`sec${n}Line`]));
     const turnSecLabel = gpxLines.turnLine ? `S${outboundNums.length + 1}` : 'TURN';
+    const drawnLineSigs = new Set();
+
     const lineConfigs = [
         { key: 'startLine', color: '#E4002B', label: 'START' },
         { key: 'goalLine',  color: '#28a745', label: 'GOAL' },
@@ -1204,11 +1310,15 @@ function updateUI(preserveFrame = false) {
     lineConfigs.forEach(cfg => {
         const line = gpxLines[cfg.key];
         if (!line) return;
+        const sig = getLineSignature(line);
+        if (drawnLineSigs.has(sig)) return;
+        drawnLineSigs.add(sig);
+
         const p1 = [line.p1[0] + latOffset, line.p1[1] + lonOffset];
         const p2 = [line.p2[0] + latOffset, line.p2[1] + lonOffset];
         L.polyline([p1, p2], {
             color: cfg.color,
-            weight: 5,
+            weight: 4,
             opacity: 0.95
         }).bindTooltip(cfg.label, {
             permanent: true,
@@ -1217,27 +1327,42 @@ function updateUI(preserveFrame = false) {
         }).addTo(g);
     });
 
+    // 同一座標のセクターラインはラベルをまとめて1回だけ描画
+    const groupedByCoord = new Map();
     const baseReturnNo = outboundNums.length + 2;
 
     SECTOR_KEYS.forEach((key, idx) => {
         const line = gpxLines.sectors[key];
         if (!line) return;
-        const p1 = [line.p1[0] + latOffset, line.p1[1] + lonOffset];
-        const p2 = [line.p2[0] + latOffset, line.p2[1] + lonOffset];
         const secNum = idx + 1;
         let labelText = `S${secNum}`;
         if (gpxLines.turnLine && outboundNums.includes(secNum)) {
             const revIdx = [...outboundNums].reverse().indexOf(secNum);
             labelText = `S${secNum}/S${baseReturnNo + revIdx}`;
         }
+        const sig = getLineSignature(line);
+        if (!groupedByCoord.has(sig)) {
+            groupedByCoord.set(sig, { line, labels: [labelText] });
+        } else {
+            const entry = groupedByCoord.get(sig);
+            labelText.split('/').forEach(part => {
+                if (!entry.labels.includes(part)) entry.labels.push(part);
+            });
+        }
+    });
+
+    groupedByCoord.forEach(({ line, labels }) => {
+        const p1 = [line.p1[0] + latOffset, line.p1[1] + lonOffset];
+        const p2 = [line.p2[0] + latOffset, line.p2[1] + lonOffset];
         L.polyline([p1, p2], {
             color: '#00e5ff',
-            weight: 4,
+            weight: 3,
             dashArray: '6, 6',
             opacity: 0.95
-        }).bindTooltip(labelText, {
+        }).bindTooltip(labels.join('/'), {
             permanent: true,
-            direction: 'center',
+            direction: 'bottom',
+            offset: [0, 4],
             className: 'custom-sector-label'
         }).addTo(g);
     });
@@ -1444,9 +1569,7 @@ document.getElementById('btnSetB').onclick = () => {
 };
 
 document.getElementById('openListBtn').onclick = () => {
-    updateModeTabs();
-    renderSectorList();
-    document.getElementById('lap-list-overlay').style.display = 'flex';
+    showLapListOverlay();
 };
 
 document.getElementById('playBtn').onclick = function() {
