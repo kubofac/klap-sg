@@ -1,4 +1,4 @@
-const CACHE_NAME = 'KLAP-SG-v1.9';
+const CACHE_NAME = 'KLAP-SG-v1.91';
 
 // 自オリジンで確実に存在する静的ファイルのみを指定
 // ※存在しないパスや外部CDNを入れると cache.addAll() 全体が失敗する原因になります
