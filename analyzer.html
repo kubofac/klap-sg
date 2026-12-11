@@ -1327,19 +1327,32 @@ function updateUI(preserveFrame = false) {
         }).addTo(g);
     });
 
-    // 同一座標のセクターラインはラベルをまとめて1回だけ描画
+    // 同一座標のセクターラインは 往路(S1..) と 復路(S..) を重複なく1組だけ結合
     const groupedByCoord = new Map();
     const baseReturnNo = outboundNums.length + 2;
+    const reversedOutbound = [...outboundNums].reverse();
+    const pairedReturnNums = new Set();
+
+    if (gpxLines.turnLine) {
+        reversedOutbound.forEach((srcNum, idx) => {
+            pairedReturnNums.add(baseReturnNo + idx);
+        });
+    }
 
     SECTOR_KEYS.forEach((key, idx) => {
         const line = gpxLines.sectors[key];
         if (!line) return;
         const secNum = idx + 1;
+        if (gpxLines.turnLine && pairedReturnNums.has(secNum) && !outboundNums.includes(secNum)) {
+            return;
+        }
+
         let labelText = `S${secNum}`;
         if (gpxLines.turnLine && outboundNums.includes(secNum)) {
-            const revIdx = [...outboundNums].reverse().indexOf(secNum);
+            const revIdx = reversedOutbound.indexOf(secNum);
             labelText = `S${secNum}/S${baseReturnNo + revIdx}`;
         }
+
         const sig = getLineSignature(line);
         if (!groupedByCoord.has(sig)) {
             groupedByCoord.set(sig, { line, labels: [labelText] });
