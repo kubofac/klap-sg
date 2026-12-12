@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.kfactoryclub.klap_sg.twa",
+        "sha256_cert_fingerprints": ["D0:F3:B6:0B:3B:E3:4C:7D:13:9F:4E:DE:BF:17:25:11:22:45:64:C5:3A:15:34:51:3F:C8:2F:32:41:10:50:03"]
+      }
+    }]
