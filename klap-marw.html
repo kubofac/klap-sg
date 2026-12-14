@@ -345,7 +345,10 @@ document.addEventListener('visibilitychange', () => {
     lockPortrait();
   }
 });
-if (localStorage.getItem('klap_auth_v1') !== "a2xhcDIwMjY=") {
+
+const AUTH_KEY = 'klap_auth_v1';
+const AUTH_TOKEN = 'authenticated';
+if (localStorage.getItem(AUTH_KEY) !== AUTH_TOKEN) {
     alert("認証が必要です。設定画面からパスワードを入力してください。");
     location.href = "index.html";
 }
